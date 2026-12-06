@@ -66,17 +66,53 @@ const SCHEMES = {
 };
 
 // ---------- голос ----------
-function speak(text, rate = 0.95) {
-  if (!('speechSynthesis' in window)) return;
-  speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text);
-  u.lang = 'he-IL';
-  const v = speechSynthesis.getVoices().find((x) => x.lang && x.lang.toLowerCase().startsWith('he'));
-  if (v) u.voice = v;
-  u.rate = rate;
-  speechSynthesis.speak(u);
+const TTS = 'speechSynthesis' in window;
+let heVoice = null;
+let currentUtter = null; // держим ссылку, иначе Safari может «потерять» фразу
+function loadVoices() {
+  if (!TTS) return [];
+  const vs = speechSynthesis.getVoices();
+  heVoice = vs.find((v) => /^he/i.test(v.lang || '')) || vs.find((v) => /carmit/i.test(v.name)) || null;
+  return vs;
 }
-if ('speechSynthesis' in window) speechSynthesis.getVoices();
+if (TTS) {
+  loadVoices();
+  speechSynthesis.addEventListener?.('voiceschanged', loadVoices);
+  // iOS разрешает озвучку только после касания: «разблокируем» её первым тапом.
+  document.addEventListener('pointerdown', () => {
+    const u = new SpeechSynthesisUtterance(' ');
+    u.volume = 0;
+    speechSynthesis.speak(u);
+  }, { once: true });
+}
+
+const VOICE_HINT = 'Не найден голос для иврита. iPhone: Настройки → Универсальный доступ → Устн. контент → Голоса → Иврит → скачай «Carmit». Mac: Системные настройки → Универсальный доступ → Устный контент → Системный голос → Управлять голосами → Иврит. Потом перезагрузи страницу.';
+
+function toast(msg, ms = 6000) {
+  let el = document.querySelector('.toast');
+  if (!el) { el = document.createElement('div'); el.className = 'toast'; el.onclick = () => el.remove(); document.body.append(el); }
+  el.textContent = msg;
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.remove(), ms);
+}
+
+function speak(text, rate = 0.95, fromTap = false) {
+  if (!TTS) { if (fromTap) toast('Этот браузер не умеет озвучивать текст.'); return; }
+  loadVoices();
+  if (!heVoice && fromTap) toast(VOICE_HINT, 12000);
+  const go = () => {
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'he-IL';
+    if (heVoice) u.voice = heVoice;
+    u.rate = rate;
+    u.onerror = (e) => { if (fromTap && e.error !== 'interrupted' && e.error !== 'canceled') toast(`Озвучка не сработала (${e.error}).`); };
+    currentUtter = u;
+    speechSynthesis.speak(u);
+  };
+  // В Safari speak() сразу после cancel() часто молча игнорируется — даём паузу.
+  if (speechSynthesis.speaking || speechSynthesis.pending) { speechSynthesis.cancel(); setTimeout(go, 150); }
+  else go();
+}
 
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 let activeRec = null;
@@ -329,6 +365,7 @@ function renderProduce(task) {
       <div style="margin-top:12px">
         <textarea id="answer" class="he" dir="rtl" lang="he" placeholder="${SR && !quiet ? 'Скажи или напиши на иврите' : 'Напиши на иврите'}"></textarea>
         <div id="err" class="error" hidden></div>
+        <div id="mic-hint" class="small muted" hidden>Проверь, что распозналось: если не то, исправь текст или скажи ещё раз. Потом нажми «Проверить».</div>
       </div>
       <div class="row" style="margin-top:10px">
         ${SR ? `<button id="mic" class="mic ${quiet ? '' : 'primary'}">Говорить</button>` : ''}
@@ -363,8 +400,11 @@ function renderProduce(task) {
           if (e && e !== 'no-speech' && e !== 'aborted') {
             err.textContent = e === 'not-allowed' ? 'Нет доступа к микрофону. Разреши его в настройках Safari или пиши текстом.' : `Распознавание не сработало (${e}). Попробуй ещё раз или напиши.`;
             err.hidden = false;
-          } else if (ta.value.trim() && !quiet) {
-            check();
+          } else if (ta.value.trim()) {
+            // Не проверяем автоматически: сначала посмотри, что распозналось.
+            mic.classList.remove('primary');
+            $('#check').classList.add('primary');
+            $('#mic-hint').hidden = false;
           }
         },
       );
@@ -406,7 +446,7 @@ function renderProduce(task) {
 
 function bindSpeakButtons() {
   document.querySelectorAll('[data-say]').forEach((b) => {
-    b.onclick = () => speak(b.dataset.say, b.dataset.slow ? 0.6 : 0.95);
+    b.onclick = () => speak(b.dataset.say, b.dataset.slow ? 0.6 : 0.95, true);
   });
 }
 
@@ -670,6 +710,10 @@ function renderSettings() {
     <div class="field"><label for="gender">Я говорю о себе в роде</label>
       <select id="gender"><option value="m" ${s.gender === 'm' ? 'selected' : ''}>мужском</option><option value="f" ${s.gender === 'f' ? 'selected' : ''}>женском</option></select></div>
 
+    <h2>Звук и микрофон</h2>
+    <button id="sound-test" class="block">Проверить звук</button>
+    <div id="sound-res" class="small" style="margin-top:8px"></div>
+
     <h2>Связка с iPhone</h2>
     <p class="small">Ссылки для автоматизаций в приложении «Команды» (инструкция в README). Название команды, которая отмечает урок и возвращает в приложение:</p>
     <div class="field"><input id="done-name" value="${esc(s.doneShortcut)}"></div>
@@ -704,6 +748,18 @@ function renderSettings() {
     persist();
     if (!s.apiKey) { genStatus = 'Сначала введи API-ключ.'; refreshGenStatus(); return; }
     maybeGenerate(true);
+  };
+  $('#sound-test').onclick = () => {
+    const vs = loadVoices();
+    const lines = [
+      `Озвучка: ${TTS ? 'поддерживается' : 'не поддерживается этим браузером'}`,
+      `Голосов в системе: ${vs.length}`,
+      `Голос для иврита: ${heVoice ? `${heVoice.name} (${heVoice.lang})` : 'не найден'}`,
+      `Распознавание речи: ${SR ? 'поддерживается' : 'не поддерживается'}`,
+    ];
+    $('#sound-res').innerHTML = lines.map(esc).join('<br>')
+      + (heVoice ? '<br>Сейчас должна прозвучать фраза «שלום, מה שלומך?». Не слышно — проверь громкость и что iPhone не в беззвучном режиме.' : `<br><span class="error">${esc(VOICE_HINT)}</span>`);
+    speak('שלום, מה שלומך?', 0.95, true);
   };
   document.querySelectorAll('[data-copy]').forEach((b) => {
     b.onclick = async () => {

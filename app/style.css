@@ -132,5 +132,11 @@ code, .mono { font-family: ui-monospace, Menlo, monospace; font-size: 13px; word
 .copy button { min-height: 36px; padding: 6px 10px; font-size: 14px; flex: 0 0 auto; }
 .spinner { display: inline-block; width: 16px; height: 16px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -3px; }
 @keyframes spin { to { transform: rotate(360deg); } }
+.toast {
+  position: fixed; left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom));
+  max-width: 528px; margin: 0 auto; z-index: 10;
+  background: var(--text); color: var(--bg);
+  padding: 12px 14px; border-radius: 12px; font-size: 14px; line-height: 1.4;
+}
 .center { text-align: center; }
 .huge { font-size: 52px; font-weight: 700; margin: 8px 0; }
