@@ -92,12 +92,6 @@ function loadVoices() {
 if (TTS) {
   loadVoices();
   speechSynthesis.addEventListener?.('voiceschanged', loadVoices);
-  // iOS разрешает озвучку только после касания: «разблокируем» её первым тапом.
-  document.addEventListener('pointerdown', () => {
-    const u = new SpeechSynthesisUtterance(' ');
-    u.volume = 0;
-    speechSynthesis.speak(u);
-  }, { once: true });
 }
 
 const VOICE_HINT = 'Не найден голос для иврита. iPhone: Настройки → Универсальный доступ → Устн. контент → Голоса → Иврит → скачай «Carmit». Mac: Системные настройки → Универсальный доступ → Устный контент → Системный голос → Управлять голосами → Иврит. Потом перезагрузи страницу.';
@@ -110,22 +104,47 @@ function toast(msg, ms = 6000) {
   el._t = setTimeout(() => el.remove(), ms);
 }
 
-function speak(text, rate = 0.95, fromTap = false) {
-  if (!TTS) { if (fromTap) toast('Этот браузер не умеет озвучивать текст.'); return; }
+const SILENT_HINT = 'Озвучка не запустилась. Проверь: 1) звонок не в беззвучном режиме (переключатель или кнопка действия сбоку iPhone) — в беззвучном режиме Safari молчит; 2) громкость; 3) голос «Carmit» скачан (Настройки → Универсальный доступ → Устный контент → Голоса → Иврит).';
+
+// onState(тип) — для «Проверить звук»: start / end / error:… / silent / retry
+function speak(text, rate = 0.95, fromTap = false, onState) {
+  if (!TTS) { if (fromTap) toast('Этот браузер не умеет озвучивать текст.'); onState?.('error:нет поддержки'); return; }
+  const synth = speechSynthesis;
   loadVoices();
   if (!heVoice && fromTap) toast(VOICE_HINT, 12000);
-  const go = () => {
+  let started = false;
+  const go = (useVoice) => {
     const u = new SpeechSynthesisUtterance(text);
-    u.lang = 'he-IL';
-    if (heVoice) u.voice = heVoice;
+    u.lang = heVoice?.lang || 'he-IL';
+    if (useVoice && heVoice) u.voice = heVoice;
     u.rate = rate;
-    u.onerror = (e) => { if (fromTap && e.error !== 'interrupted' && e.error !== 'canceled') toast(`Озвучка не сработала (${e.error}).`); };
+    u.onstart = () => { started = true; onState?.('start'); };
+    u.onend = () => onState?.('end');
+    u.onerror = (e) => {
+      onState?.(`error:${e.error}`);
+      if (fromTap && e.error !== 'interrupted' && e.error !== 'canceled') toast(`Озвучка не сработала (${e.error}).`);
+    };
     currentUtter = u;
-    speechSynthesis.speak(u);
+    synth.speak(u);
   };
-  // В Safari speak() сразу после cancel() часто молча игнорируется — даём паузу.
-  if (speechSynthesis.speaking || speechSynthesis.pending) { speechSynthesis.cancel(); setTimeout(go, 150); }
-  else go();
+  // Всё синхронно, внутри нажатия: иначе iOS не даёт говорить.
+  const wasBusy = synth.speaking || synth.pending;
+  if (wasBusy) synth.cancel();
+  synth.resume();
+  go(true);
+  // Safari иногда молча «проглатывает» фразу (после cancel или с выбранным голосом) — пробуем ещё раз.
+  setTimeout(() => {
+    if (started || synth.speaking) return;
+    onState?.('retry');
+    synth.cancel();
+    synth.resume();
+    go(false);
+    setTimeout(() => {
+      if (started || synth.speaking) return;
+      onState?.('silent');
+      if (fromTap) toast(SILENT_HINT, 12000);
+    }, 2500);
+  }, wasBusy ? 700 : 1500);
 }
 
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -864,7 +883,7 @@ function renderSettings() {
   stopListening();
   const s = state.settings;
   const base = location.origin + location.pathname;
-  const customCount = state.custom.length;
+  const customCount = state.custom.filter((c) => !c.set || c.set === "ai").length;
   app.innerHTML = `
     <div class="topbar"><h1>Настройки</h1><button id="back">Назад</button></div>
 
@@ -944,8 +963,13 @@ function renderSettings() {
       `Распознавание речи: ${SR ? 'поддерживается' : 'не поддерживается'}`,
     ];
     $('#sound-res').innerHTML = lines.map(esc).join('<br>')
-      + (heVoice ? '<br>Сейчас должна прозвучать фраза «שלום, מה שלומך?». Не слышно — проверь громкость и что iPhone не в беззвучном режиме.' : `<br><span class="error">${esc(VOICE_HINT)}</span>`);
-    speak('שלום, מה שלומך?', 0.95, true);
+      + (heVoice ? '<br>Сейчас должна прозвучать фраза «שלום, מה שלומך?».' : `<br><span class="error">${esc(VOICE_HINT)}</span>`)
+      + '<br><b>Ход озвучки:</b> <span id="sound-log">отправлено…</span>';
+    const names = { start: 'началась', end: 'закончилась', retry: 'не началась, пробую ещё раз', silent: 'так и не началась' };
+    speak('שלום, מה שלומך?', 0.95, true, (st) => {
+      const el = $('#sound-log');
+      if (el) el.textContent += ` → ${names[st] || st.replace('error:', 'ошибка ')}`;
+    });
   };
   document.querySelectorAll('[data-copy]').forEach((b) => {
     b.onclick = async () => {
