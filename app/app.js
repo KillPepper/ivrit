@@ -63,6 +63,8 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const bidi = (s) => esc(s).replace(/[\u0590-\u05FF](?:[\u0590-\u05FF\s,'"״׳/-]*[\u0590-\u05FF.])?/g, (m) => `<bdi dir="rtl">${m}</bdi>`);
 const shuffle = (a) => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const norm = (s) => String(s || '')
+  .normalize('NFC')
+  .replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '') // невидимые метки направления от диктовки
   .replace(/[֑-ׇ]/g, '')
   .replace(/[׳״'"`.,!?;:()\-–—־?]/g, ' ')
   .replace(/\s+/g, ' ')
@@ -83,7 +85,7 @@ const SCHEMES = {
 };
 
 // ---------- голос ----------
-const VERSION = '2026-12-09.5';
+const VERSION = '2026-12-09.6';
 const TTS = 'speechSynthesis' in window;
 let heVoice = null;
 let currentUtter = null; // держим ссылку, иначе Safari может «потерять» фразу
@@ -1234,6 +1236,24 @@ function renderSettings() {
     renderHome();
   };
 }
+
+// ---------- обновление ----------
+// Safari держит старые файлы в кэше до 10 минут. Сверяемся с version.json и, если вышла
+// новая версия, перекачиваем файлы мимо кэша и перезагружаемся (один раз за сессию).
+async function checkUpdate() {
+  try {
+    const r = await fetch(`version.json?t=${Date.now()}`, { cache: 'no-store' });
+    const { version } = await r.json();
+    if (!version || version === VERSION || sessionStorage.getItem('ivrit.upd') === version) return;
+    sessionStorage.setItem('ivrit.upd', version);
+    stopListening();
+    app.innerHTML = '<div class="card center"><span class="spinner"></span> Загружаю новую версию…</div>';
+    await Promise.all(['./', 'index.html', 'app.js', 'style.css', 'content.js', 'ai.js']
+      .map((f) => fetch(f, { cache: 'reload' }).catch(() => null)));
+    location.reload();
+  } catch { /* нет сети — работаем на том, что есть */ }
+}
+checkUpdate();
 
 // ---------- старт ----------
 if (params.get('from') || params.get('auto') || state.settings.autoStart) startLesson();
