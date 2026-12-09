@@ -85,7 +85,7 @@ const SCHEMES = {
 };
 
 // ---------- голос ----------
-const VERSION = '2026-12-09.6';
+const VERSION = '2026-12-09.7';
 const TTS = 'speechSynthesis' in window;
 let heVoice = null;
 let currentUtter = null; // держим ссылку, иначе Safari может «потерять» фразу
@@ -368,8 +368,11 @@ function renderHome() {
       <button id="sets">Наборы фраз</button>
       <button id="settings">Настройки</button>
     </div>
+    <button class="block" id="reload" style="margin-top:10px">↻ Обновить приложение</button>
+    <p class="small muted" style="text-align:center">Версия ${VERSION}</p>
     <p class="small muted" id="gen-status"></p>
   `;
+  $('#reload').onclick = hardReload;
   $('#start').onclick = startLesson;
   $('#settings').onclick = renderSettings;
   $('#sets').onclick = renderSets;
@@ -1150,7 +1153,8 @@ function renderSettings() {
     <textarea id="backup" class="mono" style="margin-top:10px;min-height:80px" placeholder="Сюда вставь бэкап для восстановления" hidden></textarea>
     <div id="data-msg" class="small muted"></div>
     <button id="reset" class="block" style="color:var(--bad)">Сбросить весь прогресс</button>
-    <p class="small muted" style="text-align:center;margin-top:16px">Версия ${VERSION}</p>
+    <button class="block" id="reload" style="margin-top:16px">↻ Обновить приложение</button>
+    <p class="small muted" style="text-align:center">Версия ${VERSION}</p>
   `;
   refreshGenStatus();
   const persist = () => {
@@ -1184,6 +1188,7 @@ function renderSettings() {
   if (TTS) speechSynthesis.addEventListener?.('voiceschanged', fillVoices);
   $('#voice').addEventListener('change', () => speak('שלום, מה שלומך?', 0.95, true));
   $('#back').onclick = () => { persist(); renderHome(); };
+  $('#reload').onclick = () => { persist(); hardReload(); };
   $('#gen').onclick = () => {
     persist();
     if (!s.apiKey) { genStatus = 'Сначала введи API-ключ.'; refreshGenStatus(); return; }
@@ -1246,13 +1251,19 @@ async function checkUpdate() {
     const { version } = await r.json();
     if (!version || version === VERSION || sessionStorage.getItem('ivrit.upd') === version) return;
     sessionStorage.setItem('ivrit.upd', version);
-    stopListening();
-    app.innerHTML = '<div class="card center"><span class="spinner"></span> Загружаю новую версию…</div>';
-    await Promise.all(['./', 'index.html', 'app.js', 'style.css', 'content.js', 'ai.js']
-      .map((f) => fetch(f, { cache: 'reload' }).catch(() => null)));
-    location.reload();
+    await hardReload();
   } catch { /* нет сети — работаем на том, что есть */ }
 }
+// Перекачать все файлы мимо кэша и открыть приложение заново.
+async function hardReload() {
+  stopListening();
+  app.innerHTML = '<div class="card center"><span class="spinner"></span> Загружаю новую версию…</div>';
+  await Promise.all(['./', 'index.html', 'app.js', 'style.css', 'content.js', 'ai.js', 'manifest.webmanifest']
+    .map((f) => fetch(f, { cache: 'reload' }).catch(() => null)));
+  try { if ('caches' in window) for (const k of await caches.keys()) await caches.delete(k); } catch { /* ignore */ }
+  location.replace(`${location.pathname}?r=${Date.now()}`);
+}
+if (params.has('r')) history.replaceState(null, '', location.pathname);
 checkUpdate();
 
 // ---------- старт ----------
