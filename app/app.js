@@ -86,7 +86,9 @@ let currentUtter = null; // держим ссылку, иначе Safari мож�
 function loadVoices() {
   if (!TTS) return [];
   const vs = speechSynthesis.getVoices();
-  heVoice = vs.find((v) => /^he/i.test(v.lang || '')) || vs.find((v) => /carmit/i.test(v.name)) || null;
+  const he = vs.filter((v) => /^(he|iw)/i.test(v.lang || '') || /carmit/i.test(v.name));
+  const want = typeof state !== 'undefined' && state.settings?.voice;
+  heVoice = he.find((v) => v.voiceURI === want) || he[0] || null;
   return vs;
 }
 if (TTS) {
@@ -149,27 +151,62 @@ function speak(text, rate = 0.95, fromTap = false, onState) {
 
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 let activeRec = null;
+// Safari на iPhone иногда не присылает onend после stop() — тогда кнопка «зависала».
+// Поэтому: завершаем ровно один раз, с таймерами-страховками и принудительным abort().
 function startListening(onText, onEnd) {
   if (!SR) return null;
+  stopListening();
+  if (TTS) speechSynthesis.cancel(); // озвучка и микрофон одновременно на iOS конфликтуют
   const r = new SR();
   r.lang = 'he-IL';
   r.interimResults = true;
   r.continuous = false;
   r.maxAlternatives = 1;
   let lastErr = null;
+  let done = false;
+  let quietTimer = null;
+  const timers = [];
+  const finish = () => {
+    if (done) return;
+    done = true;
+    clearTimeout(quietTimer);
+    timers.forEach(clearTimeout);
+    if (activeRec === ctl) activeRec = null;
+    try { r.abort(); } catch { /* уже остановлено */ }
+    onEnd(lastErr);
+  };
+  const ctl = {
+    stop() {
+      if (done) return;
+      try { r.stop(); } catch { /* ignore */ }
+      timers.push(setTimeout(finish, 1200)); // не дождались onend — закрываем сами
+    },
+  };
+  let heard = false;
   r.onresult = (e) => {
+    heard = true;
     let t = '';
     for (const res of e.results) t += res[0].transcript;
     onText(t);
+    // 2 секунды тишины после последних слов — заканчиваем.
+    clearTimeout(quietTimer);
+    quietTimer = setTimeout(() => ctl.stop(), 2000);
   };
-  r.onerror = (e) => { lastErr = e.error || 'error'; };
-  r.onend = () => onEnd(lastErr);
-  r.start();
-  activeRec = r;
-  return r;
+  r.onerror = (e) => { lastErr = e.error || 'error'; if (lastErr !== 'no-speech') finish(); };
+  r.onend = finish;
+  timers.push(setTimeout(() => { if (!done && !heard) { lastErr = lastErr || 'no-speech'; ctl.stop(); } }, 8000)); // молчание
+  timers.push(setTimeout(() => ctl.stop(), 20000)); // не дольше 20 секунд
+  try {
+    r.start();
+  } catch (e) {
+    lastErr = e.name === 'NotAllowedError' ? 'not-allowed' : 'start-failed';
+    setTimeout(finish, 0);
+  }
+  activeRec = ctl;
+  return ctl;
 }
 function stopListening() {
-  if (activeRec) { try { activeRec.stop(); } catch { /* уже остановлено */ } activeRec = null; }
+  if (activeRec) activeRec.stop();
 }
 
 // ---------- интервальное повторение ----------
@@ -516,13 +553,17 @@ function renderProduce(task) {
         (t) => { ta.value = t; },
         (e) => {
           rec = null;
-          activeRec = null;
           mic.classList.remove('rec');
           mic.textContent = 'Говорить';
           if (e && e !== 'no-speech' && e !== 'aborted') {
-            err.textContent = e === 'not-allowed' ? 'Нет доступа к микрофону. Разреши его в настройках Safari или пиши текстом.' : `Распознавание не сработало (${e}). Попробуй ещё раз или напиши.`;
+            err.textContent = e === 'not-allowed' || e === 'service-not-allowed'
+              ? 'Нет доступа к микрофону или распознаванию речи. iPhone: Настройки → Приложения → Safari → Микрофон → «Разрешить»; и Настройки → Siri → включи Siri или диктовку. Или пиши текстом.'
+              : `Распознавание не сработало (${e}). Попробуй ещё раз или напиши.`;
             err.hidden = false;
-          } else if (ta.value.trim()) {
+          } else if (!ta.value.trim()) {
+            err.textContent = 'Ничего не услышал. Нажми «Говорить» и скажи фразу погромче.';
+            err.hidden = false;
+          } else {
             // Не проверяем автоматически: сначала посмотри, что распозналось.
             $('#check').classList.add('primary');
             $('#mic-hint').hidden = false;
@@ -655,11 +696,15 @@ function showRepeat(target) {
   $('#next').onclick = next;
   const sh = $('#shadow');
   if (sh) {
+    let listening = false;
     sh.onclick = () => {
+      if (listening) { stopListening(); return; }
+      listening = true;
       sh.classList.add('rec');
-      sh.textContent = 'Слушаю…';
+      sh.textContent = 'Слушаю… (стоп)';
       let heard = '';
       startListening((t) => { heard = t; }, () => {
+        listening = false;
         sh.classList.remove('rec');
         sh.textContent = 'Повторить в микрофон';
         const ok = norm(heard) === norm(target);
@@ -915,6 +960,9 @@ function renderSettings() {
       <select id="gender"><option value="m" ${s.gender === 'm' ? 'selected' : ''}>мужском</option><option value="f" ${s.gender === 'f' ? 'selected' : ''}>женском</option></select></div>
 
     <h2>Звук и микрофон</h2>
+    <div class="field"><label for="voice">Голос для иврита</label>
+      <select id="voice"></select>
+      <div class="small muted" id="voice-note"></div></div>
     <button id="sound-test" class="block">Проверить звук</button>
     <div id="sound-res" class="small" style="margin-top:8px"></div>
 
@@ -944,10 +992,26 @@ function renderSettings() {
     s.newPerLesson = +$('#newper').value;
     s.dailyGoal = +$('#goal').value;
     s.gender = $('#gender').value;
+    s.voice = $('#voice').value;
+    loadVoices();
     s.doneShortcut = $('#done-name').value.trim() || 'Иврит готово';
     save();
   };
-  ['#key', '#model', '#per', '#newper', '#goal', '#gender', '#done-name'].forEach((sel) => { $(sel).onchange = persist; });
+  ['#key', '#model', '#per', '#newper', '#goal', '#gender', '#voice', '#done-name'].forEach((sel) => { $(sel).onchange = persist; });
+  const fillVoices = () => {
+    const sel = $('#voice');
+    if (!sel) return;
+    const vs = loadVoices().filter((v) => /^(he|iw)/i.test(v.lang || '') || /carmit/i.test(v.name));
+    sel.innerHTML = vs.length
+      ? vs.map((v) => `<option value="${esc(v.voiceURI)}" ${heVoice && v.voiceURI === heVoice.voiceURI ? 'selected' : ''}>${esc(v.name)}</option>`).join('')
+      : '<option value="">не найден</option>';
+    $('#voice-note').textContent = vs.length < 2
+      ? 'Другие голоса появятся здесь, если скачать их в настройках iPhone: Универсальный доступ → Чтение вслух → Голоса → Иврит.'
+      : '';
+  };
+  fillVoices();
+  if (TTS) speechSynthesis.addEventListener?.('voiceschanged', fillVoices);
+  $('#voice').addEventListener('change', () => speak('שלום, מה שלומך?', 0.95, true));
   $('#back').onclick = () => { persist(); renderHome(); };
   $('#gen').onclick = () => {
     persist();
