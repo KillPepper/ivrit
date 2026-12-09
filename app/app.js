@@ -80,6 +80,7 @@ const SCHEMES = {
 };
 
 // ---------- голос ----------
+const VERSION = '2026-12-09.3';
 const TTS = 'speechSynthesis' in window;
 let heVoice = null;
 let currentUtter = null; // держим ссылку, иначе Safari может «потерять» фразу
@@ -153,7 +154,7 @@ const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 let activeRec = null;
 // Safari на iPhone иногда не присылает onend после stop() — тогда кнопка «зависала».
 // Поэтому: завершаем ровно один раз, с таймерами-страховками и принудительным abort().
-function startListening(onText, onEnd) {
+function startListening(onText, onEnd, onStatus) {
   if (!SR) return null;
   stopListening();
   if (TTS) speechSynthesis.cancel(); // озвучка и микрофон одновременно на iOS конфликтуют
@@ -185,6 +186,7 @@ function startListening(onText, onEnd) {
   let heard = false;
   r.onresult = (e) => {
     heard = true;
+    onStatus?.('speech');
     let t = '';
     for (const res of e.results) t += res[0].transcript;
     onText(t);
@@ -192,8 +194,12 @@ function startListening(onText, onEnd) {
     clearTimeout(quietTimer);
     quietTimer = setTimeout(() => ctl.stop(), 2000);
   };
+  r.onaudiostart = () => onStatus?.('audio');
+  r.onspeechstart = () => onStatus?.('speech');
+  r.onspeechend = () => onStatus?.('quiet');
   r.onerror = (e) => { lastErr = e.error || 'error'; if (lastErr !== 'no-speech') finish(); };
   r.onend = finish;
+  timers.push(setTimeout(() => { if (!done && !heard) onStatus?.('nothing'); }, 4000));
   timers.push(setTimeout(() => { if (!done && !heard) { lastErr = lastErr || 'no-speech'; ctl.stop(); } }, 8000)); // молчание
   timers.push(setTimeout(() => ctl.stop(), 20000)); // не дольше 20 секунд
   try {
@@ -523,6 +529,10 @@ function renderProduce(task) {
       ${item.note ? `<button class="link small" id="hint">Подсказка</button><div id="hint-text" class="small muted" hidden>${bidi(item.note)}</div>` : ''}
       <div style="margin-top:12px">
         <textarea id="answer" class="he" dir="rtl" lang="he" placeholder="${SR && !quiet ? 'Скажи вслух или напиши (необязательно)' : 'Напиши на иврите (необязательно)'}"></textarea>
+        <div id="rec-ui" class="rec-ui" hidden>
+          <div class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          <span id="rec-status">Включаю микрофон…</span>
+        </div>
         <div id="err" class="error" hidden></div>
         <div id="mic-hint" class="small muted" hidden>Проверь, что распозналось: если не то, исправь текст или скажи ещё раз. Потом нажми «Проверить».</div>
       </div>
@@ -543,18 +553,34 @@ function renderProduce(task) {
   if ($('#hint')) $('#hint').onclick = () => { $('#hint-text').hidden = false; $('#hint').hidden = true; };
   if ($('#mic')) {
     const mic = $('#mic');
-    let rec = null;
+    const recUi = $('#rec-ui');
+    const recStatus = $('#rec-status');
+    const STATUS = {
+      audio: 'Микрофон включён — говори',
+      speech: 'Слышу тебя…',
+      quiet: 'Пауза… сейчас закончу',
+      nothing: 'Пока ничего не слышно. Говори громче или ближе к телефону',
+    };
     mic.onclick = () => {
-      if (rec) { stopListening(); return; }
+      if (rec) { mic.textContent = 'Останавливаю…'; stopListening(); return; }
       err.hidden = true;
       mic.classList.add('rec');
-      mic.textContent = 'Слушаю… (стоп)';
+      mic.textContent = 'Стоп';
+      recUi.hidden = false;
+      recUi.className = 'rec-ui';
+      recStatus.textContent = 'Включаю микрофон…';
       rec = startListening(
         (t) => { ta.value = t; },
         (e) => {
           rec = null;
+          recUi.hidden = true;
           mic.classList.remove('rec');
           mic.textContent = 'Говорить';
+          if (pendingCheck) {
+            pendingCheck = false;
+            if (!e || e === 'no-speech' || e === 'aborted') return check();
+            $('#check').textContent = 'Проверить';
+          }
           if (e && e !== 'no-speech' && e !== 'aborted') {
             err.textContent = e === 'not-allowed' || e === 'service-not-allowed'
               ? 'Нет доступа к микрофону или распознаванию речи. iPhone: Настройки → Приложения → Safari → Микрофон → «Разрешить»; и Настройки → Siri → включи Siri или диктовку. Или пиши текстом.'
@@ -569,10 +595,20 @@ function renderProduce(task) {
             $('#mic-hint').hidden = false;
           }
         },
+        (st) => {
+          recStatus.textContent = STATUS[st] || recStatus.textContent;
+          recUi.className = `rec-ui ${st === 'speech' ? 'speaking' : ''} ${st === 'nothing' ? 'warn' : ''}`;
+        },
       );
     };
   }
-  $('#check').onclick = check;
+  let rec = null;
+  let pendingCheck = false;
+  $('#check').onclick = () => {
+    // Нажали «Проверить» во время записи: дожидаемся последних слов и проверяем.
+    if (rec) { pendingCheck = true; $('#check').textContent = 'Дослушиваю…'; stopListening(); return; }
+    check();
+  };
   $('#reveal').onclick = () => {
     stopListening();
     ['#reveal', '#check', '#mic'].forEach((x) => { if ($(x)) $(x).disabled = true; });
@@ -580,10 +616,10 @@ function renderProduce(task) {
   };
 
   async function check() {
-    stopListening();
+    $('#check').textContent = 'Проверить';
     const answer = ta.value.trim();
     if (!answer) {
-      err.textContent = 'Сначала скажи или напиши ответ.';
+      err.textContent = 'Ответа нет: ничего не распозналось и не написано. Скажи ещё раз, напиши или нажми «Показать ответ».';
       err.hidden = false;
       return;
     }
@@ -983,6 +1019,7 @@ function renderSettings() {
     <textarea id="backup" class="mono" style="margin-top:10px;min-height:80px" placeholder="Сюда вставь бэкап для восстановления" hidden></textarea>
     <div id="data-msg" class="small muted"></div>
     <button id="reset" class="block" style="color:var(--bad)">Сбросить весь прогресс</button>
+    <p class="small muted" style="text-align:center;margin-top:16px">Версия ${VERSION}</p>
   `;
   refreshGenStatus();
   const persist = () => {
