@@ -140,3 +140,16 @@ code, .mono { font-family: ui-monospace, Menlo, monospace; font-size: 13px; word
 }
 .center { text-align: center; }
 .huge { font-size: 52px; font-weight: 700; margin: 8px 0; }
+.sheet { border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); margin: 10px 0; }
+.sheet-row { padding: 12px 14px; border-top: 1px solid var(--border); cursor: pointer; }
+.sheet-row:first-child { border-top: none; }
+.sheet-ru { font-size: 17px; }
+.sheet-he { font-size: 23px; margin-top: 2px; }
+.small-he { font-size: 18px; color: var(--muted); }
+.sheet-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.sheet-actions .speak { min-height: 34px; padding: 4px 10px; font-size: 14px; }
+.sheet.hide-ru .sheet-row:not(.peek) .sheet-ru,
+.sheet.hide-he .sheet-row:not(.peek) .sheet-he { filter: blur(7px); user-select: none; }
+.sheet-row.known { opacity: .5; }
+.set-opt { display: flex; align-items: flex-start; }
+label.btn { cursor: pointer; }

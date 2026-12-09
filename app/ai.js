@@ -64,14 +64,43 @@ const GEN_SCHEMA = {
   additionalProperties: false,
 };
 
-async function callJSON(settings, { prompt, schema, effort, maxTokens }) {
+const PAIRS_SCHEMA = {
+  type: 'object',
+  properties: {
+    items: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          ru: { type: 'string' },
+          he: { type: 'string' },
+          alt: { type: 'array', items: { type: 'string' } },
+          note: { type: 'string' },
+        },
+        required: ['ru', 'he', 'alt', 'note'],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ['items'],
+  additionalProperties: false,
+};
+
+const PAIRS_RULES = `Для каждой фразы:
+- ru: фраза по-русски (если исходник на другом языке — переведи на русский; явные опечатки исправь);
+- he: перевод на естественный современный разговорный иврит, без огласовок, как сказал бы израильтянин;
+- alt: 0–1 другой естественный вариант;
+- note: короткая подсказка по-русски о ключевой конструкции или слове (или пустая строка).
+Имена людей и мест можно заменить на израильские, если так естественнее. Сохраняй порядок фраз. Диалоги вида «вопрос — ответ» оставляй одной карточкой.`;
+
+async function callJSON(settings, { prompt, content, schema, effort, maxTokens }) {
   const client = getClient(settings.apiKey);
   const params = {
     model: settings.model,
     max_tokens: maxTokens,
     system: systemPrompt(settings),
     output_config: { effort, format: { type: 'json_schema', schema } },
-    messages: [{ role: 'user', content: prompt }],
+    messages: [{ role: 'user', content: content || prompt }],
   };
   let res;
   try {
@@ -129,4 +158,27 @@ ${mistakes.length ? `Недавние ошибки ученика (сделай 
 Не повторяй эти фразы: ${known.slice(-80).join(' | ')}`;
   const out = await callJSON(settings, { prompt, schema: GEN_SCHEMA, effort: 'medium', maxTokens: 16000 });
   return out.items;
+}
+
+export async function translateLines(settings, lines) {
+  const out = [];
+  for (let i = 0; i < lines.length; i += 40) {
+    const chunk = lines.slice(i, i + 40);
+    const prompt = `Сделай учебные карточки из этих фраз (${chunk.length} шт., по одной карточке на строку).\n${PAIRS_RULES}\n\nФразы:\n${chunk.map((l, k) => `${k + 1}. ${l}`).join('\n')}`;
+    const res = await callJSON(settings, { prompt, schema: PAIRS_SCHEMA, effort: 'medium', maxTokens: 16000 });
+    out.push(...res.items);
+  }
+  return out;
+}
+
+export async function extractFromImage(settings, jpegBase64) {
+  const content = [
+    { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: jpegBase64 } },
+    {
+      type: 'text',
+      text: `На фото учебный лист с фразами (часто две колонки: русский и перевод на другой язык). Возьми все фразы по порядку. Если есть русская колонка — бери русские фразы оттуда, перевод на другом языке игнорируй. Сделай из каждой учебную карточку.\n${PAIRS_RULES}`,
+    },
+  ];
+  const res = await callJSON(settings, { content, schema: PAIRS_SCHEMA, effort: 'medium', maxTokens: 16000 });
+  return res.items;
 }

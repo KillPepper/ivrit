@@ -1,17 +1,20 @@
-import { BASE_ITEMS, TOPICS, makeId } from './content.js';
+import { BASE_ITEMS, SETS, TOPICS, makeId } from './content.js';
 
 // ---------- состояние ----------
 const KEY = 'ivrit.v1';
 const DEFAULT_STATE = {
   srs: {},
   custom: [],
+  customSets: [],
   mistakes: [],
   stats: { days: {}, lessons: 0, tasks: 0, firstTry: 0 },
   gen: { last: 0 },
   settings: {
     apiKey: '',
     model: 'claude-opus-5-5',
-    perLesson: 4,
+    perLesson: 3,
+    newPerLesson: 5,
+    activeSet: 'be_past',
     dailyGoal: 5,
     quiet: false,
     gender: 'm',
@@ -38,12 +41,23 @@ function save() {
   try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* приватный режим */ }
 }
 
-const allItems = () => [...BASE_ITEMS, ...state.custom];
+const allItems = () => [...BASE_ITEMS, ...state.custom.map((i) => (i.set ? i : { ...i, set: 'ai' }))];
+function allSets() {
+  const sets = [...state.customSets, ...SETS];
+  if (state.custom.some((i) => !i.set || i.set === 'ai')) sets.push({ id: 'ai', title: 'Подобрано ИИ под твои ошибки', note: '' });
+  return sets;
+}
+function setProgress(id) {
+  const items = allItems().filter((i) => i.set === id);
+  return { total: items.length, seen: items.filter((i) => state.srs[i.id]).length, learned: items.filter((i) => (state.srs[i.id]?.lvl || 0) >= 3).length };
+}
 
 // ---------- утилиты ----------
 const $ = (sel) => document.querySelector(sel);
 const app = $('#app');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// Изолируем ивритские куски внутри русского текста, чтобы не путался порядок слов.
+const bidi = (s) => esc(s).replace(/[\u0590-\u05FF](?:[\u0590-\u05FF\s,'"״׳/-]*[\u0590-\u05FF.])?/g, (m) => `<bdi dir="rtl">${m}</bdi>`);
 const shuffle = (a) => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const norm = (s) => String(s || '')
   .replace(/[֑-ׇ]/g, '')
@@ -145,7 +159,7 @@ const INTERVALS = [0, 10 * MIN, DAY, 3 * DAY, 7 * DAY, 14 * DAY, 30 * DAY, 60 * 
 
 function grade(id, g) {
   const r = state.srs[id] || { lvl: 0, due: 0, lapses: 0, seen: 0 };
-  const first = r.seen === 0;
+  const first = r.seen === 0 && !r.introduced; // фразу, которую только что показали, рано ставить на день
   r.seen++;
   r.last = Date.now();
   if (g === 'again') { r.lvl = 1; r.lapses++; }
@@ -157,42 +171,49 @@ function grade(id, g) {
   state.srs[id] = r;
 }
 
+// Основное задание — вспомнить фразу на иврите по русскому. Когда вокруг люди — собрать из слов.
 function pickMode(item) {
-  const quiet = state.settings.quiet;
-  if (item.kind !== 'say') return 'produce';
-  const canBuild = tokens(item.he).length >= 3;
-  const r = Math.random();
-  if (quiet) {
-    if (canBuild && r < 0.5) return 'build';
-    return r < 0.8 ? 'listen' : 'produce';
-  }
-  if (r < 0.6) return 'produce';
-  if (r < 0.8 && canBuild) return 'build';
-  return 'listen';
+  if (state.settings.quiet && item.kind === 'say' && tokens(item.he).length >= 3) return 'build';
+  return 'produce';
 }
 
-function buildLesson(n) {
+function setOrder() {
+  const sets = allSets();
+  const idx = Math.max(0, sets.findIndex((x) => x.id === state.settings.activeSet));
+  return [...sets.slice(idx), ...sets.slice(0, idx)];
+}
+
+// Урок: новые фразы из текущего набора (сначала показываем), затем вразброс новые + старые на повторение.
+function buildLesson() {
+  const st = state.settings;
   const now = Date.now();
   const items = allItems();
   const due = items
     .filter((i) => state.srs[i.id] && state.srs[i.id].due <= now)
     .sort((a, b) => (state.srs[b.id].lapses - state.srs[a.id].lapses) || (state.srs[a.id].due - state.srs[b.id].due));
-  const fresh = shuffle(items.filter((i) => !state.srs[i.id]));
-  const picked = [];
-  const minNew = due.length >= n ? 1 : n;
-  for (const i of due) { if (picked.length >= n - 1) break; picked.push(i); }
-  let newCount = 0;
-  for (const i of fresh) {
-    if (picked.length >= n || newCount >= minNew) break;
-    picked.push(i); newCount++;
+  let fresh = [];
+  for (const set of setOrder()) {
+    for (const i of items) {
+      if (fresh.length >= st.newPerLesson) break;
+      if (i.set === set.id && !state.srs[i.id]) fresh.push(i);
+    }
+    if (fresh.length >= st.newPerLesson) break;
   }
-  if (picked.length < n) {
+  // Если накопилось много повторений — новых меньше, чтобы не захлебнуться.
+  if (due.length >= st.perLesson * 3) fresh = fresh.slice(0, 2);
+  const reviewN = st.perLesson + (fresh.length ? 0 : st.newPerLesson);
+  const reviews = due.slice(0, reviewN);
+  if (!fresh.length && reviews.length < reviewN) {
     const upcoming = items
-      .filter((i) => state.srs[i.id] && !picked.includes(i))
+      .filter((i) => state.srs[i.id] && !reviews.includes(i))
       .sort((a, b) => state.srs[a.id].due - state.srs[b.id].due);
-    for (const i of upcoming) { if (picked.length >= n) break; picked.push(i); }
+    for (const i of upcoming) { if (reviews.length >= reviewN) break; reviews.push(i); }
   }
-  return shuffle(picked).map((item) => ({ item, mode: pickMode(item), retry: false }));
+  if (fresh.length) st.activeSet = fresh[0].set;
+  return {
+    intro: fresh,
+    queue: shuffle([...fresh, ...reviews]).map((item) => ({ item, mode: pickMode(item), retry: false })),
+  };
 }
 
 // ---------- статистика ----------
@@ -235,7 +256,7 @@ async function maybeGenerate(force = false) {
       const id = makeId(it.kind, it.kind === 'transform' ? it.src + it.he : it.he);
       if (ids.has(id)) continue;
       ids.add(id);
-      state.custom.push({ id, kind: it.kind, topic: it.topic, ru: it.ru, src: it.src || '', he: it.he, alt: it.alt || [], note: it.note || '', ai: true });
+      state.custom.push({ id, kind: it.kind, topic: it.topic, ru: it.ru, src: it.src || '', he: it.he, alt: it.alt || [], note: it.note || '', set: 'ai', ai: true });
       added++;
     }
     state.gen.last = Date.now();
@@ -264,6 +285,8 @@ function renderHome() {
   const learned = items.filter((i) => (state.srs[i.id]?.lvl || 0) >= 3).length;
   const today = state.stats.days[dayKey()] || 0;
   const pct = state.stats.tasks ? Math.round((state.stats.firstTry / state.stats.tasks) * 100) : 0;
+  const curSet = setOrder().find((x) => { const p = setProgress(x.id); return p.seen < p.total; });
+  const cp = curSet ? setProgress(curSet.id) : null;
   app.innerHTML = `
     <h1>Иврит каждый день</h1>
     <p class="muted">Говори вслух. Коротко, но каждый день.</p>
@@ -275,21 +298,102 @@ function renderHome() {
       <div class="stat"><b>${learned} / ${items.length}</b><span>фраз выучено</span></div>
     </div>
     <p class="small muted">С первого раза: ${pct}% из ${state.stats.tasks} заданий</p>
+    ${curSet ? `<div class="card" style="padding:14px 16px"><div class="label">Текущий набор</div><div>${bidi(curSet.title)}</div><div class="small muted">Пройдено ${cp.seen} из ${cp.total}</div></div>` : ''}
     <button class="primary block" id="start">Начать урок</button>
     <div class="row" style="margin-top:10px">
+      <button id="sets">Наборы фраз</button>
       <button id="settings">Настройки</button>
     </div>
     <p class="small muted" id="gen-status"></p>
   `;
   $('#start').onclick = startLesson;
   $('#settings').onclick = renderSettings;
+  $('#sets').onclick = renderSets;
   refreshGenStatus();
   maybeGenerate();
 }
 
 function startLesson() {
-  lesson = { queue: buildLesson(state.settings.perLesson), pos: 0, firstTry: 0, total: 0, retried: new Set() };
-  renderTask();
+  const { intro, queue } = buildLesson();
+  save();
+  lesson = { intro, queue, pos: 0, firstTry: 0, total: 0, retried: new Set() };
+  if (!queue.length) {
+    app.innerHTML = `<div class="card center"><p>Все фразы пройдены и повторения пока не нужны.</p><p class="small muted">Добавь новый набор или сгенерируй фразы ИИ.</p></div><button class="primary block" id="sets">Наборы фраз</button><button class="block" id="home">На главную</button>`;
+    $('#sets').onclick = renderSets;
+    $('#home').onclick = renderHome;
+    return;
+  }
+  if (intro.length) renderIntro(); else renderTask();
+}
+
+// Шаг 1: лист «иврит — русский», как на бумаге. Любую колонку можно «закрыть ладонью».
+function renderIntro() {
+  stopListening();
+  const items = lesson.intro;
+  const set = allSets().find((x) => x.id === items[0].set);
+  const known = new Set();
+  app.innerHTML = `
+    <div class="topbar">
+      <span class="small muted">Шаг 1 из 2 · новые фразы</span>
+      <label class="toggle"><input type="checkbox" id="quiet" ${state.settings.quiet ? 'checked' : ''}> Вокруг люди</label>
+    </div>
+    <h1>Прочитай и запомни</h1>
+    ${set ? `<p class="small muted" style="margin-top:0">${bidi(set.title)}</p>` : ''}
+    ${set?.note ? `<div class="banner">${bidi(set.note)}</div>` : ''}
+    <div class="row" style="margin:6px 0 4px">
+      <button class="speak" id="hide-ru">Закрыть русский</button>
+      <button class="speak" id="hide-he">Закрыть иврит</button>
+    </div>
+    <p class="small muted" id="peek-hint" hidden>Нажми на строку, чтобы подсмотреть.</p>
+    <div class="sheet" id="sheet">
+      ${items.map((it, k) => `
+        <div class="sheet-row" data-k="${k}">
+          <div class="sheet-ru">${esc(it.kind === 'situation' ? `Ситуация: ${it.ru}` : it.ru)}</div>
+          ${it.kind === 'transform' ? `<div class="he small-he">${esc(it.src)}</div>` : ''}
+          <div class="sheet-he he">${esc(it.he)}</div>
+          ${it.note ? `<div class="small muted">${bidi(it.note)}</div>` : ''}
+          <div class="sheet-actions">
+            <button class="speak" data-say="${esc(it.he)}">▶ Послушать</button>
+            <button class="speak" data-say="${esc(it.he)}" data-slow="1">Медленно</button>
+            <button class="speak" data-know="${k}">Уже знаю</button>
+          </div>
+        </div>`).join('')}
+    </div>
+    <p class="small muted">Дальше я покажу русские фразы вразброс, а ты вспомнишь их на иврите.</p>
+    <button class="primary block" id="go">Запомнил, проверь меня</button>`;
+  bindSpeakButtons();
+  $('#quiet').onchange = (e) => { state.settings.quiet = e.target.checked; save(); lesson.queue.forEach((t) => { t.mode = pickMode(t.item); }); };
+  const sheet = $('#sheet');
+  const toggleCol = (cls, btn, label) => {
+    const on = sheet.classList.toggle(cls);
+    btn.textContent = on ? `Открыть ${label}` : `Закрыть ${label}`;
+    $('#peek-hint').hidden = !sheet.classList.contains('hide-ru') && !sheet.classList.contains('hide-he');
+  };
+  $('#hide-ru').onclick = (e) => toggleCol('hide-ru', e.target, 'русский');
+  $('#hide-he').onclick = (e) => toggleCol('hide-he', e.target, 'иврит');
+  sheet.querySelectorAll('.sheet-row').forEach((row) => {
+    row.onclick = (e) => { if (!e.target.closest('button')) row.classList.toggle('peek'); };
+  });
+  sheet.querySelectorAll('[data-know]').forEach((b) => {
+    b.onclick = () => {
+      const k = +b.dataset.know;
+      if (known.has(k)) { known.delete(k); b.textContent = 'Уже знаю'; b.closest('.sheet-row').classList.remove('known'); }
+      else { known.add(k); b.textContent = 'Отмечено ✓'; b.closest('.sheet-row').classList.add('known'); }
+    };
+  });
+  $('#go').onclick = () => {
+    const now = Date.now();
+    items.forEach((it, k) => {
+      if (known.has(k)) {
+        state.srs[it.id] = { lvl: 3, due: now + INTERVALS[3], lapses: 0, seen: 1, last: now };
+        lesson.queue = lesson.queue.filter((t) => t.item.id !== it.id);
+      } else {
+        state.srs[it.id] = { lvl: 0, due: now, lapses: 0, seen: 0, introduced: now };
+      }
+    });
+    save();
+    renderTask();
+  };
 }
 
 function lessonHeader() {
@@ -297,7 +401,7 @@ function lessonHeader() {
   const bars = lesson.queue.map((_, i) => `<span class="${i < lesson.pos ? 'done' : i === lesson.pos ? 'cur' : ''}"></span>`).join('');
   return `
     <div class="topbar">
-      <span class="small muted">Задание ${lesson.pos + 1} из ${n}</span>
+      <span class="small muted">${lesson.intro.length ? 'Шаг 2 · ' : ''}вспомни: ${lesson.pos + 1} из ${n}</span>
       <label class="toggle"><input type="checkbox" id="quiet" ${state.settings.quiet ? 'checked' : ''}> Вокруг люди</label>
     </div>
     <div class="progress">${bars}</div>`;
@@ -320,14 +424,13 @@ function renderTask() {
   if (lesson.pos >= lesson.queue.length) return renderDone();
   const task = lesson.queue[lesson.pos];
   if (task.mode === 'build') return renderBuild(task);
-  if (task.mode === 'listen') return renderListen(task);
   return renderProduce(task);
 }
 
 function taskLabel(item) {
   if (item.kind === 'situation') return 'Ситуация: что скажешь?';
   if (item.kind === 'transform') return 'Трансформация';
-  return 'Скажи на иврите';
+  return 'Как это на иврите?';
 }
 
 function next() {
@@ -361,17 +464,17 @@ function renderProduce(task) {
       <div class="label">${esc(taskLabel(item))}${task.retry ? ' · ещё раз' : ''}</div>
       <div class="prompt">${esc(item.ru)}</div>
       ${item.kind === 'transform' ? `<div class="he big">${esc(item.src)} <button class="speak" data-say="${esc(item.src)}" aria-label="Озвучить">▶</button></div>` : ''}
-      ${item.note ? `<button class="link small" id="hint">Подсказка</button><div id="hint-text" class="small muted" hidden>${esc(item.note)}</div>` : ''}
+      ${item.note ? `<button class="link small" id="hint">Подсказка</button><div id="hint-text" class="small muted" hidden>${bidi(item.note)}</div>` : ''}
       <div style="margin-top:12px">
-        <textarea id="answer" class="he" dir="rtl" lang="he" placeholder="${SR && !quiet ? 'Скажи или напиши на иврите' : 'Напиши на иврите'}"></textarea>
+        <textarea id="answer" class="he" dir="rtl" lang="he" placeholder="${SR && !quiet ? 'Скажи вслух или напиши (необязательно)' : 'Напиши на иврите (необязательно)'}"></textarea>
         <div id="err" class="error" hidden></div>
         <div id="mic-hint" class="small muted" hidden>Проверь, что распозналось: если не то, исправь текст или скажи ещё раз. Потом нажми «Проверить».</div>
       </div>
       <div class="row" style="margin-top:10px">
-        ${SR ? `<button id="mic" class="mic ${quiet ? '' : 'primary'}">Говорить</button>` : ''}
-        <button id="check" class="${SR && !quiet ? '' : 'primary'}">Проверить</button>
+        ${SR ? '<button id="mic" class="mic">Говорить</button>' : ''}
+        <button id="check">Проверить</button>
       </div>
-      <button class="link small" id="dunno">Не знаю, показать ответ</button>
+      <button class="primary block" id="reveal">Показать ответ</button>
       <div id="fb"></div>
     </div>
     ${!SR ? '<p class="small muted">Совет: включи ивритскую клавиатуру и нажимай на ней микрофон, чтобы диктовать.</p>' : ''}
@@ -402,7 +505,6 @@ function renderProduce(task) {
             err.hidden = false;
           } else if (ta.value.trim()) {
             // Не проверяем автоматически: сначала посмотри, что распозналось.
-            mic.classList.remove('primary');
             $('#check').classList.add('primary');
             $('#mic-hint').hidden = false;
           }
@@ -411,9 +513,10 @@ function renderProduce(task) {
     };
   }
   $('#check').onclick = check;
-  $('#dunno').onclick = () => {
+  $('#reveal').onclick = () => {
     stopListening();
-    showFeedback(task, { verdict: 'dunno', corrected: '', explanation: '', natural: item.he }, '');
+    ['#reveal', '#check', '#mic'].forEach((x) => { if ($(x)) $(x).disabled = true; });
+    showSelfGrade(task, ta.value.trim(), '');
   };
 
   async function check() {
@@ -431,12 +534,14 @@ function renderProduce(task) {
     if (state.settings.apiKey) {
       $('#fb').innerHTML = '<div class="fb"><span class="spinner"></span> Проверяю…</div>';
       $('#check').disabled = true;
+      $('#reveal').disabled = true;
       try {
         const { evaluate } = await ai();
         const res = await evaluate(state.settings, item, answer);
         return showFeedback(task, res, answer);
       } catch (e) {
         $('#check').disabled = false;
+        $('#reveal').disabled = false;
         return showSelfGrade(task, answer, `ИИ недоступен: ${e.message || e}. Сверь сам.`);
       }
     }
@@ -461,24 +566,23 @@ function showSelfGrade(task, answer, note) {
   $('#fb').innerHTML = `
     <div class="fb">
       ${note ? `<p class="small error">${esc(note)}</p>` : ''}
-      <div class="label">Твой ответ</div>
-      <div class="he">${esc(answer)}</div>
-      <div class="label" style="margin-top:10px">Эталон</div>
+      ${answer ? `<div class="label">Твой ответ</div><div class="he">${esc(answer)}</div>` : ''}
+      <div class="label" style="margin-top:10px">Правильно</div>
       <div class="he">${esc(item.he)}</div>
       ${item.alt?.length ? `<div class="small muted he">${item.alt.map(esc).join(' · ')}</div>` : ''}
       <div style="margin-top:6px">${speakBtns(item.he)}</div>
-      <p class="small muted">Оцени честно: смысл тот же и грамматика верна?</p>
+      <p class="small muted">Оцени честно: ты вспомнил так же?</p>
       <div class="row">
-        <button data-g="good">Верно</button>
+        <button data-g="good">Вспомнил</button>
         <button data-g="hard">Почти</button>
-        <button data-g="again">Неверно</button>
+        <button data-g="again">Не вспомнил</button>
       </div>
     </div>`;
   bindSpeakButtons();
   document.querySelectorAll('[data-g]').forEach((b) => {
     b.onclick = () => {
       const g = b.dataset.g;
-      document.querySelectorAll('[data-g], #check, #mic, #dunno').forEach((x) => { x.disabled = true; });
+      document.querySelectorAll('[data-g], #check, #mic, #reveal').forEach((x) => { x.disabled = true; });
       b.classList.add('primary');
       finishTask(task, g, g === 'good' ? null : answer, item.he);
       if (g === 'good') return next();
@@ -493,7 +597,6 @@ function showFeedback(task, res, answer) {
     correct: ['ok', 'Верно', 'good'],
     minor: ['warn', 'Почти', 'hard'],
     wrong: ['bad', 'Неверно', 'again'],
-    dunno: ['bad', 'Ответ', 'again'],
   };
   const [cls, label, g] = map[res.verdict] || map.wrong;
   const target = res.natural || item.he;
@@ -504,14 +607,14 @@ function showFeedback(task, res, answer) {
       <span class="badge ${cls}">${label}</span>
       ${answer && showCorrected && norm(res.corrected) !== norm(answer) ? `<div class="label" style="margin-top:10px">Исправлено</div><div class="he">${esc(res.corrected)}</div>` : ''}
       ${res.explanation ? `<p class="small">${esc(res.explanation)}</p>` : ''}
-      <div class="label" style="margin-top:10px">${res.verdict === 'dunno' ? 'Как сказать' : 'Как сказал бы израильтянин'}</div>
+      <div class="label" style="margin-top:10px">Как сказал бы израильтянин</div>
       <div class="he">${esc(target)}</div>
       ${norm(item.he) !== norm(target) ? `<div class="small muted he">${esc(item.he)}</div>` : ''}
       <div style="margin-top:6px">${speakBtns(target)}</div>
       <div id="repeat"></div>
     </div>`;
   bindSpeakButtons();
-  ['#check', '#mic', '#dunno'].forEach((s) => { const el = $(s); if (el) el.disabled = true; });
+  ['#check', '#mic', '#reveal'].forEach((s) => { const el = $(s); if (el) el.disabled = true; });
   if (g === 'good') {
     $('#repeat').innerHTML = '<button class="primary block" id="next">Дальше</button>';
     $('#next').onclick = next;
@@ -605,48 +708,6 @@ function renderBuild(task) {
   draw();
 }
 
-// --- послушай и выбери ---
-function renderListen(task) {
-  const { item } = task;
-  const quiet = state.settings.quiet;
-  const others = shuffle(allItems().filter((i) => i.kind === 'say' && i.id !== item.id));
-  const sameTopic = others.filter((i) => i.topic === item.topic);
-  const distract = [...sameTopic, ...others].filter((v, k, a) => a.indexOf(v) === k).slice(0, 2);
-  const options = shuffle([item, ...distract]);
-  app.innerHTML = `
-    ${lessonHeader()}
-    <div class="card">
-      <div class="label">${quiet ? 'Прочитай и выбери смысл' : 'Послушай и выбери смысл'}</div>
-      <div class="row" style="margin:10px 0">${speakBtns(item.he)}</div>
-      <div id="text" class="he big" ${quiet ? '' : 'hidden'}>${esc(item.he)}</div>
-      ${quiet ? '' : '<button class="link small" id="show">Показать текст</button>'}
-      <div>${options.map((o, k) => `<button class="opt" data-o="${k}">${esc(o.ru)}</button>`).join('')}</div>
-      <div id="fb"></div>
-    </div>`;
-  bindQuiet();
-  bindSpeakButtons();
-  if (!quiet) setTimeout(() => speak(item.he), 250);
-  if ($('#show')) $('#show').onclick = () => { $('#text').hidden = false; $('#show').hidden = true; };
-  document.querySelectorAll('[data-o]').forEach((b) => {
-    b.onclick = () => {
-      const ok = options[+b.dataset.o] === item;
-      document.querySelectorAll('[data-o]').forEach((x) => {
-        x.disabled = true;
-        if (options[+x.dataset.o] === item) x.classList.add('ok');
-      });
-      if (!ok) b.classList.add('bad');
-      $('#text').hidden = false;
-      // Узнавание не считается полноценным знанием: при успехе уровень не растёт.
-      finishTask(task, ok ? 'hard' : 'again', ok ? null : options[+b.dataset.o].ru, item.he);
-      if (ok && !task.retry) { lesson.firstTry++; state.stats.firstTry++; save(); }
-      $('#fb').innerHTML = `<div class="fb">${ok ? '<span class="badge ok">Верно</span>' : '<span class="badge bad">Неверно</span>'}
-        <p class="small">${quiet ? 'Прочитай фразу про себя.' : 'Повтори фразу вслух.'}</p>
-        <button class="primary block" id="next">Дальше</button></div>`;
-      $('#next').onclick = next;
-    };
-  });
-}
-
 // --- финиш ---
 function renderDone() {
   stopListening();
@@ -676,6 +737,128 @@ function renderDone() {
   maybeGenerate();
 }
 
+// ---------- наборы ----------
+function renderSets() {
+  stopListening();
+  const active = state.settings.activeSet;
+  app.innerHTML = `
+    <div class="topbar"><h1>Наборы фраз</h1><button id="back">Назад</button></div>
+    <p class="small muted">Новые фразы берутся из выбранного набора, потом из следующих.</p>
+    <div id="set-list">
+      ${allSets().map((x) => {
+        const p = setProgress(x.id);
+        return `<button class="opt set-opt ${x.id === active ? 'ok' : ''}" data-set="${esc(x.id)}">
+          <span><b>${bidi(x.title)}</b><br><span class="small muted">пройдено ${p.seen} из ${p.total} · выучено ${p.learned}</span></span></button>`;
+      }).join('')}
+    </div>
+
+    <h2>Свой набор</h2>
+    <p class="small">Сфотографируй лист с фразами или вставь фразы по одной в строке:</p>
+    <ul class="small muted" style="padding-left:18px;margin:4px 0">
+      <li>«иврит — русский»: добавлю как есть, ключ не нужен;</li>
+      <li>только по-русски (или по-английски): ИИ переведёт на разговорный иврит.</li>
+    </ul>
+    <div class="field"><input id="set-name" placeholder="Название, например «Прошедшее время»"></div>
+    <label class="btn block" style="margin-top:0">Сфотографировать или выбрать фото
+      <input id="set-photo" type="file" accept="image/*" hidden></label>
+    <textarea id="set-text" style="margin-top:10px;min-height:120px" placeholder="Вчера я был дома.&#10;Где ты был в пятницу?&#10;הם היו פה — Они были здесь"></textarea>
+    <button class="primary block" id="set-add">Добавить набор</button>
+    <div id="set-msg" class="small" style="margin-top:8px"></div>`;
+  $('#back').onclick = renderHome;
+  document.querySelectorAll('[data-set]').forEach((b) => {
+    b.onclick = () => { state.settings.activeSet = b.dataset.set; save(); renderHome(); };
+  });
+  const msg = (t, err) => { $('#set-msg').innerHTML = t; $('#set-msg').className = `small${err ? ' error' : ''}`; };
+  $('#set-add').onclick = async () => {
+    const lines = $('#set-text').value.split('\n').map((l) => l.trim()).filter(Boolean);
+    if (!lines.length) return msg('Вставь хотя бы одну фразу или выбери фото.', true);
+    const HE = /[\u0590-\u05FF]/;
+    const pairs = [];
+    const toTranslate = [];
+    for (const l of lines) {
+      if (HE.test(l)) {
+        const parts = l.split(/\s+[—–-]\s+|\t|\s+\|\s+/).map((x) => x.trim()).filter(Boolean);
+        const he = parts.filter((x) => HE.test(x)).join(' — ');
+        const ru = parts.filter((x) => !HE.test(x)).join(' — ');
+        if (he && ru) pairs.push({ he, ru, alt: [], note: '' });
+        else toTranslate.push(l);
+      } else toTranslate.push(l);
+    }
+    let skipped = 0;
+    if (toTranslate.length && !state.settings.apiKey) {
+      if (!pairs.length) return msg('Чтобы перевести фразы без иврита, нужен ключ Claude API в настройках. Или пиши строки в формате «иврит — русский».', true);
+      skipped = toTranslate.length;
+      toTranslate.length = 0;
+    }
+    $('#set-add').disabled = true;
+    try {
+      if (toTranslate.length) {
+        msg('<span class="spinner"></span> Перевожу на иврит…');
+        const { translateLines } = await ai();
+        pairs.push(...await translateLines(state.settings, toTranslate));
+      }
+      addCustomSet($('#set-name').value.trim(), pairs, skipped);
+    } catch (e) {
+      msg(`Не получилось: ${esc(e.message || e)}`, true);
+    } finally {
+      $('#set-add').disabled = false;
+    }
+  };
+  $('#set-photo').onchange = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    if (!state.settings.apiKey) return msg('Чтобы прочитать фото, нужен ключ Claude API в настройках.', true);
+    msg('<span class="spinner"></span> Читаю лист и перевожу на иврит… (до минуты)');
+    try {
+      const data = await imageToJpegBase64(file, 1600);
+      const { extractFromImage } = await ai();
+      const pairs = await extractFromImage(state.settings, data);
+      if (!pairs.length) return msg('На фото не нашлось фраз.', true);
+      addCustomSet($('#set-name').value.trim(), pairs);
+    } catch (err) {
+      msg(`Не получилось: ${esc(err.message || err)}`, true);
+    }
+  };
+
+  function addCustomSet(name, pairs, skipped = 0) {
+    const id = `u${Date.now()}`;
+    const ids = new Set(allItems().map((i) => i.id));
+    let added = 0;
+    for (const p of pairs) {
+      if (!p.he || !p.ru) continue;
+      const iid = makeId('say', p.he);
+      if (ids.has(iid)) continue;
+      ids.add(iid);
+      state.custom.push({ id: iid, kind: 'say', topic: 'talk', set: id, ru: p.ru, he: p.he, alt: p.alt || [], note: p.note || '' });
+      added++;
+    }
+    if (!added) return msg(`Эти фразы уже есть в базе.${skipped ? ` Строк без иврита пропущено: ${skipped} (для перевода нужен ключ API).` : ''}`, true);
+    state.customSets.unshift({ id, title: name || `Мой набор ${state.customSets.length + 1}`, note: '' });
+    state.settings.activeSet = id;
+    save();
+    renderSets();
+    msg(`Набор добавлен, фраз в нём: ${added}. Он стал текущим, начни урок.${skipped ? ` Строк без иврита пропущено: ${skipped} (для перевода нужен ключ API).` : ''}`);
+  }
+}
+
+// Уменьшаем фото перед отправкой: дешевле и быстрее.
+function imageToJpegBase64(file, maxSide) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, maxSide / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * k);
+      c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(img.src);
+      resolve(c.toDataURL('image/jpeg', 0.85).split(',')[1]);
+    };
+    img.onerror = () => reject(new Error('не удалось открыть изображение'));
+    img.src = URL.createObjectURL(file);
+  });
+}
+
 // ---------- настройки ----------
 function renderSettings() {
   stopListening();
@@ -703,8 +886,10 @@ function renderSettings() {
     <p class="small muted">Сгенерировано ИИ: ${customCount} карточек.</p>
 
     <h2>Уроки</h2>
-    <div class="field"><label for="per">Заданий в одном уроке</label>
-      <select id="per">${[3, 4, 5, 7, 10].map((n) => `<option ${s.perLesson === n ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+    <div class="field"><label for="newper">Новых фраз за урок</label>
+      <select id="newper">${[3, 4, 5, 6, 8, 10].map((n) => `<option ${s.newPerLesson === n ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+    <div class="field"><label for="per">Старых фраз на повторение за урок</label>
+      <select id="per">${[2, 3, 4, 5, 7].map((n) => `<option ${s.perLesson === n ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
     <div class="field"><label for="goal">Цель: уроков в день</label>
       <select id="goal">${[3, 4, 5, 6, 8, 10].map((n) => `<option ${s.dailyGoal === n ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
     <div class="field"><label for="gender">Я говорю о себе в роде</label>
@@ -737,12 +922,13 @@ function renderSettings() {
     s.apiKey = $('#key').value.trim();
     s.model = $('#model').value;
     s.perLesson = +$('#per').value;
+    s.newPerLesson = +$('#newper').value;
     s.dailyGoal = +$('#goal').value;
     s.gender = $('#gender').value;
     s.doneShortcut = $('#done-name').value.trim() || 'Иврит готово';
     save();
   };
-  ['#key', '#model', '#per', '#goal', '#gender', '#done-name'].forEach((sel) => { $(sel).onchange = persist; });
+  ['#key', '#model', '#per', '#newper', '#goal', '#gender', '#done-name'].forEach((sel) => { $(sel).onchange = persist; });
   $('#back').onclick = () => { persist(); renderHome(); };
   $('#gen').onclick = () => {
     persist();
