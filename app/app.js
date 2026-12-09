@@ -85,7 +85,7 @@ const SCHEMES = {
 };
 
 // ---------- голос ----------
-const VERSION = '2026-12-09.7';
+const VERSION = '2026-12-09.8';
 const TTS = 'speechSynthesis' in window;
 let heVoice = null;
 let currentUtter = null; // держим ссылку, иначе Safari может «потерять» фразу
@@ -621,11 +621,17 @@ function diffWords(answer, target) {
   };
 }
 
+// iPhone иногда включает микрофон «вхолостую», если запись запущена не нажатием
+// (или сразу после озвучки). Если автозапуск дважды подряд ничего не услышал —
+// до конца сессии включаем микрофон только по кнопке.
+let autoMicFails = 0;
+const autoMicOn = () => state.settings.autoListen && autoMicFails < 2;
+
 const REC_STATUS = {
   audio: 'Микрофон включён — говори',
   speech: 'Слышу тебя…',
   quiet: 'Пауза… сейчас закончу',
-  nothing: 'Пока ничего не слышно. Говори громче или ближе к телефону',
+  nothing: 'Не слышу. Если ты говоришь — нажми «Стоп» и потом 🎤 ещё раз',
 };
 const recUiHtml = (id) => `<div id="${id}" class="rec-ui" hidden>
   <div class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
@@ -680,13 +686,16 @@ function renderProduce(task) {
   const mic = $('#mic');
   let rec = null;
   let locked = false;
+  let userStopped = false;
   ta.oninput = () => { err.hidden = true; };
   if ($('#hint')) $('#hint').onclick = () => { $('#hint-text').hidden = false; $('#hint').hidden = true; };
 
   const listen = (auto) => {
     if (locked) return;
-    if (rec) { mic.textContent = 'Останавливаю…'; stopListening(); return; }
+    if (rec) { userStopped = true; mic.textContent = 'Останавливаю…'; stopListening(); return; }
+    userStopped = false;
     err.hidden = true;
+    mic.classList.remove('nudge');
     const ind = recIndicator($('#rec-ui'));
     ind.show();
     mic.classList.add('rec');
@@ -698,11 +707,19 @@ function renderProduce(task) {
         ind.hide();
         mic.classList.remove('rec');
         mic.textContent = '🎤 Ответить голосом';
-        if (!alive() || locked) return;
         const text = ta.value.trim();
+        if (auto && !userStopped) {
+          if (text) autoMicFails = 0;
+          else if (!e || e === 'no-speech') {
+            autoMicFails++;
+            if (autoMicFails === 2) toast('Похоже, на этом телефоне микрофон надёжно включается только по нажатию. Дальше нажимай 🎤.', 7000);
+          }
+        }
+        if (!alive() || locked) return;
         if (e && e !== 'no-speech' && e !== 'aborted') { err.textContent = MIC_ERR(e); err.hidden = false; }
         if (text) return evaluateAnswer(text);
-        if (!auto) { err.textContent = 'Ничего не услышал. Нажми «Ответить голосом» и скажи фразу погромче.'; err.hidden = false; }
+        if (!auto) { err.textContent = 'Ничего не распознал. Нажми «🎤 Ответить голосом» и скажи ещё раз.'; err.hidden = false; }
+        else mic.classList.add('nudge');
       },
       (st) => ind.on(st),
     );
@@ -719,7 +736,7 @@ function renderProduce(task) {
     lock();
     showResult({ verdict: 'dunno', target: item.he, answer: '' });
   };
-  if (voice && state.settings.autoListen) setTimeout(() => { if (alive() && !locked && !rec) listen(true); }, 350);
+  if (voice && autoMicOn()) setTimeout(() => { if (alive() && !locked && !rec) listen(true); }, 350);
 
   function lock() {
     locked = true;
@@ -792,7 +809,7 @@ function renderProduce(task) {
 function repeatStep(box, target, onDone, alive) {
   const voice = SR && !state.settings.quiet;
   box.innerHTML = `
-    <p class="small" style="margin:12px 0 6px"><b>${voice ? 'Теперь повтори вслух правильный вариант' : 'Прочитай правильный вариант про себя'}</b></p>
+    <p class="small" style="margin:12px 0 6px"><b>${voice ? 'Послушай и нажми 🎤 — повтори вслух' : 'Прочитай правильный вариант про себя'}</b></p>
     ${voice ? `<button class="primary block mic big-mic" id="rep-mic">🎤 Повторить</button>${recUiHtml('rep-ui')}<div id="rep-res" class="small" style="margin-top:6px"></div>` : ''}
     <button class="block" id="rep-next" style="margin-top:8px">${voice ? 'Пропустить, дальше' : 'Дальше'}</button>`;
   $('#rep-next').onclick = onDone;
@@ -805,6 +822,7 @@ function repeatStep(box, target, onDone, alive) {
   const listen = () => {
     if (passed) return;
     if (rec) { stopListening(); return; }
+    mic.classList.remove('nudge');
     const ind = recIndicator($('#rep-ui'));
     ind.show();
     mic.classList.add('rec');
@@ -818,7 +836,7 @@ function repeatStep(box, target, onDone, alive) {
         mic.classList.remove('rec');
         mic.textContent = '🎤 Ещё раз';
         if (!alive()) return;
-        if (!heard) { res.textContent = e && e !== 'no-speech' && e !== 'aborted' ? MIC_ERR(e) : 'Ничего не услышал. Нажми «Ещё раз».'; return; }
+        if (!heard) { res.textContent = e && e !== 'no-speech' && e !== 'aborted' ? MIC_ERR(e) : 'Ничего не распознал. Нажми «🎤 Ещё раз» и повтори.'; mic.classList.add('nudge'); return; }
         if (similarity(heard, target) >= 0.8) {
           passed = true;
           mic.disabled = true;
@@ -834,8 +852,9 @@ function repeatStep(box, target, onDone, alive) {
     );
   };
   mic.onclick = listen;
+  // Микрофон сразу после озвучки на iPhone часто «глохнет», поэтому повтор — по нажатию.
   speak(target, 0.9, false, (st) => {
-    if ((st === 'end' || st === 'silent' || st.startsWith('error')) && alive() && !rec && !passed && state.settings.autoListen) listen();
+    if ((st === 'end' || st === 'silent' || st.startsWith('error')) && alive() && !rec && !passed) mic.classList.add('nudge');
   });
 }
 
