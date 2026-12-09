@@ -166,3 +166,6 @@ label.btn { cursor: pointer; }
 .mic.rec { animation: pulse 1.2s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .75; } }
 .rec-ui[hidden] { display: none; }
+.toggles { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 6px 0 2px; }
+.toggles .toggle { padding: 6px 10px; border: 1px solid var(--border); border-radius: 999px; }
+label.toggle.field { display: flex; margin: 10px 0; color: var(--text); }

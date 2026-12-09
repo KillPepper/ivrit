@@ -19,6 +19,8 @@ const DEFAULT_STATE = {
     quiet: false,
     gender: 'm',
     doneShortcut: 'Иврит готово',
+    autoStart: true, // при открытии сразу урок
+    previewFirst: false, // перед ответами показать список фраз
   },
 };
 
@@ -80,7 +82,7 @@ const SCHEMES = {
 };
 
 // ---------- голос ----------
-const VERSION = '2026-12-09.3';
+const VERSION = '2026-12-09.4';
 const TTS = 'speechSynthesis' in window;
 let heVoice = null;
 let currentUtter = null; // держим ссылку, иначе Safari может «потерять» фразу
@@ -245,7 +247,7 @@ function setOrder() {
   return [...sets.slice(idx), ...sets.slice(0, idx)];
 }
 
-// Урок: новые фразы из текущего набора (сначала показываем), затем вразброс новые + старые на повторение.
+// Урок: сначала повторение (сразу отвечаешь), потом новые фразы: лист → вспомнить вразброс.
 function buildLesson() {
   const st = state.settings;
   const now = Date.now();
@@ -272,10 +274,7 @@ function buildLesson() {
     for (const i of upcoming) { if (reviews.length >= reviewN) break; reviews.push(i); }
   }
   if (fresh.length) st.activeSet = fresh[0].set;
-  return {
-    intro: fresh,
-    queue: shuffle([...fresh, ...reviews]).map((item) => ({ item, mode: pickMode(item), retry: false })),
-  };
+  return { intro: fresh, reviews };
 }
 
 // ---------- статистика ----------
@@ -375,33 +374,38 @@ function renderHome() {
   maybeGenerate();
 }
 
+const makeTask = (phase) => (item) => ({ item, mode: pickMode(item), retry: false, phase });
+
 function startLesson() {
-  const { intro, queue } = buildLesson();
+  const { intro, reviews } = buildLesson();
   save();
-  lesson = { intro, queue, pos: 0, firstTry: 0, total: 0, retried: new Set() };
-  if (!queue.length) {
+  lesson = {
+    intro, introDone: !intro.length,
+    queue: shuffle(reviews).map(makeTask('review')),
+    pos: 0, firstTry: 0, total: 0, retried: new Set(),
+  };
+  if (!lesson.queue.length && !intro.length) {
     app.innerHTML = `<div class="card center"><p>Все фразы пройдены и повторения пока не нужны.</p><p class="small muted">Добавь новый набор или сгенерируй фразы ИИ.</p></div><button class="primary block" id="sets">Наборы фраз</button><button class="block" id="home">На главную</button>`;
     $('#sets').onclick = renderSets;
     $('#home').onclick = renderHome;
     return;
   }
-  if (intro.length) renderIntro(); else renderTask();
+  if (lesson.queue.length && state.settings.previewFirst) renderPreview();
+  else renderTask();
 }
 
-// Шаг 1: лист «иврит — русский», как на бумаге. Любую колонку можно «закрыть ладонью».
-function renderIntro() {
+// Общий лист «русский — иврит» с закрытием колонок.
+function renderSheet({ top, title, sub, note, items, allowKnow, hint, button, onGo }) {
   stopListening();
-  const items = lesson.intro;
-  const set = allSets().find((x) => x.id === items[0].set);
   const known = new Set();
   app.innerHTML = `
     <div class="topbar">
-      <span class="small muted">Шаг 1 из 2 · новые фразы</span>
-      <label class="toggle"><input type="checkbox" id="quiet" ${state.settings.quiet ? 'checked' : ''}> Вокруг люди</label>
+      <span class="small muted">${top}</span>
+      <button class="link small" id="exit">Выйти</button>
     </div>
-    <h1>Прочитай и запомни</h1>
-    ${set ? `<p class="small muted" style="margin-top:0">${bidi(set.title)}</p>` : ''}
-    ${set?.note ? `<div class="banner">${bidi(set.note)}</div>` : ''}
+    <h1>${title}</h1>
+    ${sub ? `<p class="small muted" style="margin-top:0">${sub}</p>` : ''}
+    ${note ? `<div class="banner">${bidi(note)}</div>` : ''}
     <div class="row" style="margin:6px 0 4px">
       <button class="speak" id="hide-ru">Закрыть русский</button>
       <button class="speak" id="hide-he">Закрыть иврит</button>
@@ -417,14 +421,14 @@ function renderIntro() {
           <div class="sheet-actions">
             <button class="speak" data-say="${esc(it.he)}">▶ Послушать</button>
             <button class="speak" data-say="${esc(it.he)}" data-slow="1">Медленно</button>
-            <button class="speak" data-know="${k}">Уже знаю</button>
+            ${allowKnow ? `<button class="speak" data-know="${k}">Уже знаю</button>` : ''}
           </div>
         </div>`).join('')}
     </div>
-    <p class="small muted">Дальше я покажу русские фразы вразброс, а ты вспомнишь их на иврите.</p>
-    <button class="primary block" id="go">Запомнил, проверь меня</button>`;
+    <p class="small muted">${hint}</p>
+    <button class="primary block" id="go">${button}</button>`;
   bindSpeakButtons();
-  $('#quiet').onchange = (e) => { state.settings.quiet = e.target.checked; save(); lesson.queue.forEach((t) => { t.mode = pickMode(t.item); }); };
+  $('#exit').onclick = renderHome;
   const sheet = $('#sheet');
   const toggleCol = (cls, btn, label) => {
     const on = sheet.classList.toggle(cls);
@@ -443,33 +447,77 @@ function renderIntro() {
       else { known.add(k); b.textContent = 'Отмечено ✓'; b.closest('.sheet-row').classList.add('known'); }
     };
   });
-  $('#go').onclick = () => {
-    const now = Date.now();
-    items.forEach((it, k) => {
-      if (known.has(k)) {
-        state.srs[it.id] = { lvl: 3, due: now + INTERVALS[3], lapses: 0, seen: 1, last: now };
-        lesson.queue = lesson.queue.filter((t) => t.item.id !== it.id);
-      } else {
-        state.srs[it.id] = { lvl: 0, due: now, lapses: 0, seen: 0, introduced: now };
-      }
-    });
-    save();
-    renderTask();
-  };
+  $('#go').onclick = () => onGo(known);
+}
+
+// «Сначала повторить»: список фраз, которые сейчас спросят, — прочитать вслух перед ответами.
+function renderPreview() {
+  const seen = new Set();
+  const items = lesson.queue.slice(lesson.pos).map((t) => t.item).filter((i) => !seen.has(i.id) && seen.add(i.id));
+  renderSheet({
+    top: 'Повторение · сначала посмотреть',
+    title: 'Повтори перед ответом',
+    sub: 'Прочитай вслух. Потом спрошу эти фразы по-русски вразброс.',
+    items,
+    allowKnow: false,
+    hint: 'Переключатель «Сначала повторить» на экране задания включает и выключает этот шаг.',
+    button: 'Готов, отвечать',
+    onGo: () => renderTask(),
+  });
+}
+
+// Новые фразы: лист «иврит — русский», как на бумаге, потом вспомнить вразброс.
+function renderIntro() {
+  const items = lesson.intro;
+  const set = allSets().find((x) => x.id === items[0].set);
+  renderSheet({
+    top: lesson.queue.length ? 'Повторение пройдено · теперь новые фразы' : 'Новые фразы',
+    title: 'Прочитай и запомни',
+    sub: set ? bidi(set.title) : '',
+    note: set?.note || '',
+    items,
+    allowKnow: true,
+    hint: 'Дальше покажу русские фразы вразброс, а ты вспомнишь их на иврите.',
+    button: 'Запомнил, проверь меня',
+    onGo: (known) => {
+      const now = Date.now();
+      const rest = [];
+      items.forEach((it, k) => {
+        if (known.has(k)) state.srs[it.id] = { lvl: 3, due: now + INTERVALS[3], lapses: 0, seen: 1, last: now };
+        else { state.srs[it.id] = { lvl: 0, due: now, lapses: 0, seen: 0, introduced: now }; rest.push(it); }
+      });
+      lesson.introDone = true;
+      lesson.queue.push(...shuffle(rest).map(makeTask('new')));
+      save();
+      renderTask();
+    },
+  });
 }
 
 function lessonHeader() {
   const n = lesson.queue.length;
+  const t = lesson.queue[lesson.pos];
+  const phase = t.retry ? 'ещё раз' : t.phase === 'new' ? 'новые фразы' : 'повторение';
   const bars = lesson.queue.map((_, i) => `<span class="${i < lesson.pos ? 'done' : i === lesson.pos ? 'cur' : ''}"></span>`).join('');
   return `
     <div class="topbar">
-      <span class="small muted">${lesson.intro.length ? 'Шаг 2 · ' : ''}вспомни: ${lesson.pos + 1} из ${n}</span>
+      <span class="small muted">${phase} · ${lesson.pos + 1} из ${n}${lesson.introDone ? '' : ' · потом новые'}</span>
+      <button class="link small" id="exit">Выйти</button>
+    </div>
+    <div class="toggles">
+      <label class="toggle"><input type="checkbox" id="preview" ${state.settings.previewFirst ? 'checked' : ''}> Сначала повторить</label>
       <label class="toggle"><input type="checkbox" id="quiet" ${state.settings.quiet ? 'checked' : ''}> Вокруг люди</label>
     </div>
     <div class="progress">${bars}</div>`;
 }
 
 function bindQuiet() {
+  $('#exit').onclick = renderHome;
+  $('#preview').onchange = (e) => {
+    state.settings.previewFirst = e.target.checked;
+    save();
+    if (e.target.checked) renderPreview();
+  };
   $('#quiet').onchange = (e) => {
     state.settings.quiet = e.target.checked;
     save();
@@ -483,7 +531,7 @@ function bindQuiet() {
 
 function renderTask() {
   stopListening();
-  if (lesson.pos >= lesson.queue.length) return renderDone();
+  if (lesson.pos >= lesson.queue.length) return lesson.introDone ? renderDone() : renderIntro();
   const task = lesson.queue[lesson.pos];
   if (task.mode === 'build') return renderBuild(task);
   return renderProduce(task);
@@ -511,7 +559,7 @@ function finishTask(task, g, answer, corrected) {
   if (g === 'again' && !lesson.retried.has(task.item.id)) {
     lesson.retried.add(task.item.id);
     const canBuild = task.item.kind === 'say' && tokens(task.item.he).length >= 3;
-    lesson.queue.push({ item: task.item, mode: canBuild && task.mode === 'produce' ? 'build' : 'produce', retry: true });
+    lesson.queue.push({ item: task.item, mode: canBuild && task.mode === 'produce' ? 'build' : 'produce', retry: true, phase: task.phase });
   }
   save();
 }
@@ -992,6 +1040,8 @@ function renderSettings() {
       <select id="per">${[2, 3, 4, 5, 7].map((n) => `<option ${s.perLesson === n ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
     <div class="field"><label for="goal">Цель: уроков в день</label>
       <select id="goal">${[3, 4, 5, 6, 8, 10].map((n) => `<option ${s.dailyGoal === n ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+    <label class="toggle field"><input type="checkbox" id="autostart" ${s.autoStart ? 'checked' : ''}> При открытии сразу начинать урок</label>
+    <label class="toggle field"><input type="checkbox" id="previewfirst" ${s.previewFirst ? 'checked' : ''}> Перед ответами показывать список фраз («Сначала повторить»)</label>
     <div class="field"><label for="gender">Я говорю о себе в роде</label>
       <select id="gender"><option value="m" ${s.gender === 'm' ? 'selected' : ''}>мужском</option><option value="f" ${s.gender === 'f' ? 'selected' : ''}>женском</option></select></div>
 
@@ -1029,12 +1079,14 @@ function renderSettings() {
     s.newPerLesson = +$('#newper').value;
     s.dailyGoal = +$('#goal').value;
     s.gender = $('#gender').value;
+    s.autoStart = $('#autostart').checked;
+    s.previewFirst = $('#previewfirst').checked;
     s.voice = $('#voice').value;
     loadVoices();
     s.doneShortcut = $('#done-name').value.trim() || 'Иврит готово';
     save();
   };
-  ['#key', '#model', '#per', '#newper', '#goal', '#gender', '#voice', '#done-name'].forEach((sel) => { $(sel).onchange = persist; });
+  ['#key', '#model', '#per', '#newper', '#goal', '#gender', '#voice', '#autostart', '#previewfirst', '#done-name'].forEach((sel) => { $(sel).onchange = persist; });
   const fillVoices = () => {
     const sel = $('#voice');
     if (!sel) return;
@@ -1104,7 +1156,7 @@ function renderSettings() {
 }
 
 // ---------- старт ----------
-if (params.get('from') || params.get('auto')) startLesson();
+if (params.get('from') || params.get('auto') || state.settings.autoStart) startLesson();
 else renderHome();
 
 window.__ivrit = { state: () => state, topics: TOPICS };
