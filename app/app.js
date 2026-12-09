@@ -21,6 +21,7 @@ const DEFAULT_STATE = {
     doneShortcut: 'Иврит готово',
     autoStart: true, // при открытии сразу урок
     previewFirst: false, // перед ответами показать список фраз
+    autoListen: true, // микрофон включается сам
   },
 };
 
@@ -82,7 +83,7 @@ const SCHEMES = {
 };
 
 // ---------- голос ----------
-const VERSION = '2026-12-09.4';
+const VERSION = '2026-12-09.5';
 const TTS = 'speechSynthesis' in window;
 let heVoice = null;
 let currentUtter = null; // держим ссылку, иначе Safari может «потерять» фразу
@@ -202,7 +203,7 @@ function startListening(onText, onEnd, onStatus) {
   r.onerror = (e) => { lastErr = e.error || 'error'; if (lastErr !== 'no-speech') finish(); };
   r.onend = finish;
   timers.push(setTimeout(() => { if (!done && !heard) onStatus?.('nothing'); }, 4000));
-  timers.push(setTimeout(() => { if (!done && !heard) { lastErr = lastErr || 'no-speech'; ctl.stop(); } }, 8000)); // молчание
+  timers.push(setTimeout(() => { if (!done && !heard) { lastErr = lastErr || 'no-speech'; ctl.stop(); } }, 10000)); // молчание
   timers.push(setTimeout(() => ctl.stop(), 20000)); // не дольше 20 секунд
   try {
     r.start();
@@ -564,133 +565,273 @@ function finishTask(task, g, answer, corrected) {
   save();
 }
 
+// ---------- сравнение ответа с эталоном ----------
+// Распознавание речи пишет иврит неидеально (буквы ו/י, пунктуация, мелкие искажения),
+// поэтому сравниваем не «один в один», а по похожести.
+function lev(a, b) {
+  const m = a.length, n = b.length;
+  if (!m) return n;
+  if (!n) return m;
+  let prev = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) {
+    const cur = [i];
+    for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[n];
+}
+const simStr = (a, b) => (!a && !b ? 1 : 1 - lev(a, b) / Math.max(a.length, b.length));
+const squash = (s) => norm(s).replace(/\s+/g, '');
+const loose = (s) => squash(s).replace(/[וי]/g, '');
+function similarity(answer, target) {
+  return Math.max(simStr(squash(answer), squash(target)), simStr(loose(answer), loose(target)) - 0.03);
+}
+function bestMatch(answer, item) {
+  let best = { score: 0, target: item.he };
+  for (const t of [item.he, ...(item.alt || [])]) {
+    const sc = similarity(answer, t);
+    if (sc > best.score) best = { score: sc, target: t };
+  }
+  return best;
+}
+// Подсветка по словам: в эталоне — пропущенные/искажённые слова, в ответе — лишние/неверные.
+function diffWords(answer, target) {
+  const a = norm(answer).split(' ').filter(Boolean);
+  const tRaw = tokens(target);
+  const t = tRaw.map(norm);
+  const eq = (x, y) => !y || simStr(x, y) >= 0.7 || simStr(x.replace(/[וי]/g, ''), y.replace(/[וי]/g, '')) >= 0.8;
+  const m = a.length, n = t.length;
+  const L = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+  for (let i = m - 1; i >= 0; i--) for (let j = n - 1; j >= 0; j--) L[i][j] = eq(a[i], t[j]) ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const hitA = new Set(), hitT = new Set();
+  let i = 0, j = 0;
+  while (i < m && j < n) {
+    if (eq(a[i], t[j])) { hitA.add(i); hitT.add(j); i++; j++; }
+    else if (L[i + 1][j] >= L[i][j + 1]) i++;
+    else j++;
+  }
+  return {
+    target: tRaw.map((w, k) => (hitT.has(k) || !t[k] ? esc(w) : `<mark class="miss">${esc(w)}</mark>`)).join(' '),
+    answer: a.map((w, k) => (hitA.has(k) ? esc(w) : `<mark class="extra">${esc(w)}</mark>`)).join(' '),
+  };
+}
+
+const REC_STATUS = {
+  audio: 'Микрофон включён — говори',
+  speech: 'Слышу тебя…',
+  quiet: 'Пауза… сейчас закончу',
+  nothing: 'Пока ничего не слышно. Говори громче или ближе к телефону',
+};
+const recUiHtml = (id) => `<div id="${id}" class="rec-ui" hidden>
+  <div class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <span class="rec-status">Включаю микрофон…</span></div>`;
+function recIndicator(ui) {
+  const status = ui.querySelector('.rec-status');
+  return {
+    show() { ui.hidden = false; ui.className = 'rec-ui'; status.textContent = 'Включаю микрофон…'; },
+    hide() { ui.hidden = true; },
+    on(st) {
+      status.textContent = REC_STATUS[st] || status.textContent;
+      ui.className = `rec-ui ${st === 'speech' ? 'speaking' : ''} ${st === 'nothing' ? 'warn' : ''}`;
+    },
+  };
+}
+const MIC_ERR = (e) => (e === 'not-allowed' || e === 'service-not-allowed'
+  ? 'Нет доступа к микрофону или распознаванию речи. iPhone: Настройки → Приложения → Safari → Микрофон → «Разрешить»; и Настройки → Siri → включи Siri или диктовку. Или пиши текстом.'
+  : `Распознавание не сработало (${e}). Попробуй ещё раз или напиши.`);
+
 // --- «скажи» / ситуация / трансформация ---
+// Ответил верно — карточка сама уходит дальше. Ошибся — видишь разницу, слушаешь
+// правильный вариант, повторяешь вслух; совпало — дальше.
 function renderProduce(task) {
   const { item } = task;
-  const quiet = state.settings.quiet;
+  const voice = SR && !state.settings.quiet;
   app.innerHTML = `
     ${lessonHeader()}
-    <div class="card">
+    <div class="card" id="task-card">
       <div class="label">${esc(taskLabel(item))}${task.retry ? ' · ещё раз' : ''}</div>
       <div class="prompt">${esc(item.ru)}</div>
       ${item.kind === 'transform' ? `<div class="he big">${esc(item.src)} <button class="speak" data-say="${esc(item.src)}" aria-label="Озвучить">▶</button></div>` : ''}
       ${item.note ? `<button class="link small" id="hint">Подсказка</button><div id="hint-text" class="small muted" hidden>${bidi(item.note)}</div>` : ''}
-      <div style="margin-top:12px">
-        <textarea id="answer" class="he" dir="rtl" lang="he" placeholder="${SR && !quiet ? 'Скажи вслух или напиши (необязательно)' : 'Напиши на иврите (необязательно)'}"></textarea>
-        <div id="rec-ui" class="rec-ui" hidden>
-          <div class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-          <span id="rec-status">Включаю микрофон…</span>
+      <textarea id="answer" class="he answer-box" dir="rtl" lang="he" placeholder="${voice ? 'Скажи на иврите или напиши' : 'Напиши на иврите'}"></textarea>
+      ${recUiHtml('rec-ui')}
+      <div id="err" class="error" hidden></div>
+      <div id="controls">
+        ${voice ? '<button class="primary block mic big-mic" id="mic">🎤 Ответить голосом</button>' : ''}
+        <div class="row" style="margin-top:10px">
+          <button id="dunno">Не помню</button>
+          <button id="check" class="${voice ? '' : 'primary'}">Проверить</button>
         </div>
-        <div id="err" class="error" hidden></div>
-        <div id="mic-hint" class="small muted" hidden>Проверь, что распозналось: если не то, исправь текст или скажи ещё раз. Потом нажми «Проверить».</div>
       </div>
-      <div class="row" style="margin-top:10px">
-        ${SR ? '<button id="mic" class="mic">Говорить</button>' : ''}
-        <button id="check">Проверить</button>
-      </div>
-      <button class="primary block" id="reveal">Показать ответ</button>
       <div id="fb"></div>
     </div>
-    ${!SR ? '<p class="small muted">Совет: включи ивритскую клавиатуру и нажимай на ней микрофон, чтобы диктовать.</p>' : ''}
-  `;
+    ${!SR ? '<p class="small muted">Совет: включи ивритскую клавиатуру и нажимай на ней микрофон, чтобы диктовать.</p>' : ''}`;
   bindQuiet();
   bindSpeakButtons();
+  const card = $('#task-card');
+  const alive = () => card.isConnected;
   const ta = $('#answer');
   const err = $('#err');
+  const mic = $('#mic');
+  let rec = null;
+  let locked = false;
   ta.oninput = () => { err.hidden = true; };
   if ($('#hint')) $('#hint').onclick = () => { $('#hint-text').hidden = false; $('#hint').hidden = true; };
-  if ($('#mic')) {
-    const mic = $('#mic');
-    const recUi = $('#rec-ui');
-    const recStatus = $('#rec-status');
-    const STATUS = {
-      audio: 'Микрофон включён — говори',
-      speech: 'Слышу тебя…',
-      quiet: 'Пауза… сейчас закончу',
-      nothing: 'Пока ничего не слышно. Говори громче или ближе к телефону',
-    };
-    mic.onclick = () => {
-      if (rec) { mic.textContent = 'Останавливаю…'; stopListening(); return; }
-      err.hidden = true;
-      mic.classList.add('rec');
-      mic.textContent = 'Стоп';
-      recUi.hidden = false;
-      recUi.className = 'rec-ui';
-      recStatus.textContent = 'Включаю микрофон…';
-      rec = startListening(
-        (t) => { ta.value = t; },
-        (e) => {
-          rec = null;
-          recUi.hidden = true;
-          mic.classList.remove('rec');
-          mic.textContent = 'Говорить';
-          if (pendingCheck) {
-            pendingCheck = false;
-            if (!e || e === 'no-speech' || e === 'aborted') return check();
-            $('#check').textContent = 'Проверить';
-          }
-          if (e && e !== 'no-speech' && e !== 'aborted') {
-            err.textContent = e === 'not-allowed' || e === 'service-not-allowed'
-              ? 'Нет доступа к микрофону или распознаванию речи. iPhone: Настройки → Приложения → Safari → Микрофон → «Разрешить»; и Настройки → Siri → включи Siri или диктовку. Или пиши текстом.'
-              : `Распознавание не сработало (${e}). Попробуй ещё раз или напиши.`;
-            err.hidden = false;
-          } else if (!ta.value.trim()) {
-            err.textContent = 'Ничего не услышал. Нажми «Говорить» и скажи фразу погромче.';
-            err.hidden = false;
-          } else {
-            // Не проверяем автоматически: сначала посмотри, что распозналось.
-            $('#check').classList.add('primary');
-            $('#mic-hint').hidden = false;
-          }
-        },
-        (st) => {
-          recStatus.textContent = STATUS[st] || recStatus.textContent;
-          recUi.className = `rec-ui ${st === 'speech' ? 'speaking' : ''} ${st === 'nothing' ? 'warn' : ''}`;
-        },
-      );
-    };
-  }
-  let rec = null;
-  let pendingCheck = false;
-  $('#check').onclick = () => {
-    // Нажали «Проверить» во время записи: дожидаемся последних слов и проверяем.
-    if (rec) { pendingCheck = true; $('#check').textContent = 'Дослушиваю…'; stopListening(); return; }
-    check();
-  };
-  $('#reveal').onclick = () => {
-    stopListening();
-    ['#reveal', '#check', '#mic'].forEach((x) => { if ($(x)) $(x).disabled = true; });
-    showSelfGrade(task, ta.value.trim(), '');
-  };
 
-  async function check() {
-    $('#check').textContent = 'Проверить';
-    const answer = ta.value.trim();
-    if (!answer) {
-      err.textContent = 'Ответа нет: ничего не распозналось и не написано. Скажи ещё раз, напиши или нажми «Показать ответ».';
-      err.hidden = false;
-      return;
-    }
-    const n = norm(answer);
-    if ([item.he, ...(item.alt || [])].some((x) => norm(x) === n)) {
-      return showFeedback(task, { verdict: 'correct', corrected: answer, explanation: '', natural: item.he }, answer);
-    }
+  const listen = (auto) => {
+    if (locked) return;
+    if (rec) { mic.textContent = 'Останавливаю…'; stopListening(); return; }
+    err.hidden = true;
+    const ind = recIndicator($('#rec-ui'));
+    ind.show();
+    mic.classList.add('rec');
+    mic.textContent = '■ Стоп';
+    rec = startListening(
+      (t) => { ta.value = t; },
+      (e) => {
+        rec = null;
+        ind.hide();
+        mic.classList.remove('rec');
+        mic.textContent = '🎤 Ответить голосом';
+        if (!alive() || locked) return;
+        const text = ta.value.trim();
+        if (e && e !== 'no-speech' && e !== 'aborted') { err.textContent = MIC_ERR(e); err.hidden = false; }
+        if (text) return evaluateAnswer(text);
+        if (!auto) { err.textContent = 'Ничего не услышал. Нажми «Ответить голосом» и скажи фразу погромче.'; err.hidden = false; }
+      },
+      (st) => ind.on(st),
+    );
+  };
+  if (mic) mic.onclick = () => listen(false);
+  $('#check').onclick = () => {
+    if (rec) { $('#check').textContent = 'Дослушиваю…'; stopListening(); return; } // проверка пойдёт по окончании записи
+    const text = ta.value.trim();
+    if (!text) { err.textContent = 'Скажи или напиши ответ. Не помнишь — нажми «Не помню».'; err.hidden = false; return; }
+    evaluateAnswer(text);
+  };
+  $('#dunno').onclick = () => {
+    stopListening();
+    lock();
+    showResult({ verdict: 'dunno', target: item.he, answer: '' });
+  };
+  if (voice && state.settings.autoListen) setTimeout(() => { if (alive() && !locked && !rec) listen(true); }, 350);
+
+  function lock() {
+    locked = true;
+    ta.readOnly = true;
+    $('#controls').hidden = true;
+    err.hidden = true;
+  }
+
+  async function evaluateAnswer(answer) {
+    if (locked) return;
+    lock();
+    const m = bestMatch(answer, item);
+    if (m.score >= 0.85) return showResult({ verdict: 'correct', target: m.target, answer, exact: m.score >= 0.999 });
     if (state.settings.apiKey) {
       $('#fb').innerHTML = '<div class="fb"><span class="spinner"></span> Проверяю…</div>';
-      $('#check').disabled = true;
-      $('#reveal').disabled = true;
       try {
         const { evaluate } = await ai();
         const res = await evaluate(state.settings, item, answer);
-        return showFeedback(task, res, answer);
+        if (!alive()) return;
+        return showResult({ verdict: res.verdict, target: res.natural || item.he, answer, explanation: res.explanation });
       } catch (e) {
-        $('#check').disabled = false;
-        $('#reveal').disabled = false;
-        return showSelfGrade(task, answer, `ИИ недоступен: ${e.message || e}. Сверь сам.`);
+        if (!alive()) return;
+        return showResult({ verdict: m.score >= 0.6 ? 'minor' : 'wrong', target: m.target, answer, explanation: `ИИ недоступен (${e.message || e}), сравнил сам.` });
       }
     }
-    showSelfGrade(task, answer, '');
+    showResult({ verdict: m.score >= 0.6 ? 'minor' : 'wrong', target: m.target, answer });
   }
+
+  function showResult(r) {
+    const fb = $('#fb');
+    let finished = false;
+    const leave = (g) => {
+      if (finished || !alive()) return;
+      finished = true;
+      stopListening();
+      finishTask(task, g, g === 'good' ? null : (r.answer || '(не помню)'), r.target);
+      next();
+    };
+    if (r.verdict === 'correct') {
+      card.classList.add('flash-ok');
+      fb.innerHTML = `<div class="fb">
+        <span class="badge ok">✓ Верно</span>
+        ${r.exact ? '' : `<div class="small muted" style="margin-top:8px">Эталон</div><div class="he">${esc(r.target)}</div>`}
+        ${r.explanation ? `<p class="small">${esc(r.explanation)}</p>` : ''}
+        <button class="block" id="next" style="margin-top:10px">Дальше</button></div>`;
+      $('#next').onclick = () => leave('good');
+      setTimeout(() => leave('good'), r.exact && !r.explanation ? 900 : 2000);
+      return;
+    }
+    const d = r.answer ? diffWords(r.answer, r.target) : null;
+    const [cls, label, g] = { minor: ['warn', 'Почти', 'hard'], wrong: ['bad', 'Неверно', 'again'], dunno: ['bad', 'Правильный ответ', 'again'] }[r.verdict] || ['bad', 'Неверно', 'again'];
+    card.classList.add(g === 'hard' ? 'flash-warn' : 'flash-bad');
+    fb.innerHTML = `<div class="fb">
+      <span class="badge ${cls}">${label}</span>
+      ${d ? `<div class="label" style="margin-top:10px">Ты сказал</div><div class="he">${d.answer}</div>` : ''}
+      ${r.explanation ? `<p class="small">${esc(r.explanation)}</p>` : ''}
+      ${d ? '<div class="label" style="margin-top:10px">Правильно</div>' : ''}
+      <div class="he">${d ? d.target : esc(r.target)}</div>
+      <div style="margin-top:6px">${speakBtns(r.target)}</div>
+      <div id="rep"></div>
+      ${r.answer ? '<button class="link small" id="accept">Я сказал правильно, засчитать</button>' : ''}
+    </div>`;
+    bindSpeakButtons();
+    if ($('#accept')) $('#accept').onclick = () => leave('good');
+    repeatStep($('#rep'), r.target, () => leave(g), alive);
+  }
+}
+
+// Повтор вслух после ошибки: сначала озвучка правильного варианта, потом микрофон включается сам.
+function repeatStep(box, target, onDone, alive) {
+  const voice = SR && !state.settings.quiet;
+  box.innerHTML = `
+    <p class="small" style="margin:12px 0 6px"><b>${voice ? 'Теперь повтори вслух правильный вариант' : 'Прочитай правильный вариант про себя'}</b></p>
+    ${voice ? `<button class="primary block mic big-mic" id="rep-mic">🎤 Повторить</button>${recUiHtml('rep-ui')}<div id="rep-res" class="small" style="margin-top:6px"></div>` : ''}
+    <button class="block" id="rep-next" style="margin-top:8px">${voice ? 'Пропустить, дальше' : 'Дальше'}</button>`;
+  $('#rep-next').onclick = onDone;
+  if (!voice) return;
+  const mic = $('#rep-mic');
+  const res = $('#rep-res');
+  let rec = null;
+  let tries = 0;
+  let passed = false;
+  const listen = () => {
+    if (passed) return;
+    if (rec) { stopListening(); return; }
+    const ind = recIndicator($('#rep-ui'));
+    ind.show();
+    mic.classList.add('rec');
+    mic.textContent = '■ Стоп';
+    let heard = '';
+    rec = startListening(
+      (t) => { heard = t; res.innerHTML = `<span class="he" style="font-size:18px">${esc(t)}</span>`; },
+      (e) => {
+        rec = null;
+        ind.hide();
+        mic.classList.remove('rec');
+        mic.textContent = '🎤 Ещё раз';
+        if (!alive()) return;
+        if (!heard) { res.textContent = e && e !== 'no-speech' && e !== 'aborted' ? MIC_ERR(e) : 'Ничего не услышал. Нажми «Ещё раз».'; return; }
+        if (similarity(heard, target) >= 0.8) {
+          passed = true;
+          mic.disabled = true;
+          res.innerHTML = '<span class="badge ok">✓ Отлично</span>';
+          setTimeout(onDone, 800);
+          return;
+        }
+        tries++;
+        res.innerHTML = `Услышал: <span class="he" style="font-size:18px">${diffWords(heard, target).answer}</span><br>Скажи ещё раз${tries >= 2 ? ' или иди дальше' : ''}.`;
+        if (tries >= 2) $('#rep-next').textContent = 'Дальше';
+      },
+      (st) => ind.on(st),
+    );
+  };
+  mic.onclick = listen;
+  speak(target, 0.9, false, (st) => {
+    if ((st === 'end' || st === 'silent' || st.startsWith('error')) && alive() && !rec && !passed && state.settings.autoListen) listen();
+  });
 }
 
 function bindSpeakButtons() {
@@ -703,69 +844,6 @@ function speakBtns(text) {
   return `<span class="row" style="flex:0 0 auto;gap:6px;display:inline-flex">
     <button class="speak" data-say="${esc(text)}">▶ Послушать</button>
     <button class="speak" data-say="${esc(text)}" data-slow="1">Медленно</button></span>`;
-}
-
-function showSelfGrade(task, answer, note) {
-  const { item } = task;
-  $('#fb').innerHTML = `
-    <div class="fb">
-      ${note ? `<p class="small error">${esc(note)}</p>` : ''}
-      ${answer ? `<div class="label">Твой ответ</div><div class="he">${esc(answer)}</div>` : ''}
-      <div class="label" style="margin-top:10px">Правильно</div>
-      <div class="he">${esc(item.he)}</div>
-      ${item.alt?.length ? `<div class="small muted he">${item.alt.map(esc).join(' · ')}</div>` : ''}
-      <div style="margin-top:6px">${speakBtns(item.he)}</div>
-      <p class="small muted">Оцени честно: ты вспомнил так же?</p>
-      <div class="row">
-        <button data-g="good">Вспомнил</button>
-        <button data-g="hard">Почти</button>
-        <button data-g="again">Не вспомнил</button>
-      </div>
-    </div>`;
-  bindSpeakButtons();
-  document.querySelectorAll('[data-g]').forEach((b) => {
-    b.onclick = () => {
-      const g = b.dataset.g;
-      document.querySelectorAll('[data-g], #check, #mic, #reveal').forEach((x) => { x.disabled = true; });
-      b.classList.add('primary');
-      finishTask(task, g, g === 'good' ? null : answer, item.he);
-      if (g === 'good') return next();
-      showRepeat(item.he);
-    };
-  });
-}
-
-function showFeedback(task, res, answer) {
-  const { item } = task;
-  const map = {
-    correct: ['ok', 'Верно', 'good'],
-    minor: ['warn', 'Почти', 'hard'],
-    wrong: ['bad', 'Неверно', 'again'],
-  };
-  const [cls, label, g] = map[res.verdict] || map.wrong;
-  const target = res.natural || item.he;
-  finishTask(task, g, g === 'good' ? null : answer, target);
-  const showCorrected = res.verdict === 'minor' || res.verdict === 'wrong';
-  $('#fb').innerHTML = `
-    <div class="fb">
-      <span class="badge ${cls}">${label}</span>
-      ${answer && showCorrected && norm(res.corrected) !== norm(answer) ? `<div class="label" style="margin-top:10px">Исправлено</div><div class="he">${esc(res.corrected)}</div>` : ''}
-      ${res.explanation ? `<p class="small">${esc(res.explanation)}</p>` : ''}
-      <div class="label" style="margin-top:10px">Как сказал бы израильтянин</div>
-      <div class="he">${esc(target)}</div>
-      ${norm(item.he) !== norm(target) ? `<div class="small muted he">${esc(item.he)}</div>` : ''}
-      <div style="margin-top:6px">${speakBtns(target)}</div>
-      <div id="repeat"></div>
-    </div>`;
-  bindSpeakButtons();
-  ['#check', '#mic', '#reveal'].forEach((s) => { const el = $(s); if (el) el.disabled = true; });
-  if (g === 'good') {
-    $('#repeat').innerHTML = '<button class="primary block" id="next">Дальше</button>';
-    $('#next').onclick = next;
-    speak(target);
-  } else {
-    showRepeat(target);
-  }
 }
 
 // После ошибки фразу нужно повторить вслух (shadowing).
@@ -1041,6 +1119,7 @@ function renderSettings() {
     <div class="field"><label for="goal">Цель: уроков в день</label>
       <select id="goal">${[3, 4, 5, 6, 8, 10].map((n) => `<option ${s.dailyGoal === n ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
     <label class="toggle field"><input type="checkbox" id="autostart" ${s.autoStart ? 'checked' : ''}> При открытии сразу начинать урок</label>
+    <label class="toggle field"><input type="checkbox" id="autolisten" ${s.autoListen ? 'checked' : ''}> Микрофон включается сам (ответил — следующая фраза)</label>
     <label class="toggle field"><input type="checkbox" id="previewfirst" ${s.previewFirst ? 'checked' : ''}> Перед ответами показывать список фраз («Сначала повторить»)</label>
     <div class="field"><label for="gender">Я говорю о себе в роде</label>
       <select id="gender"><option value="m" ${s.gender === 'm' ? 'selected' : ''}>мужском</option><option value="f" ${s.gender === 'f' ? 'selected' : ''}>женском</option></select></div>
@@ -1081,12 +1160,13 @@ function renderSettings() {
     s.gender = $('#gender').value;
     s.autoStart = $('#autostart').checked;
     s.previewFirst = $('#previewfirst').checked;
+    s.autoListen = $('#autolisten').checked;
     s.voice = $('#voice').value;
     loadVoices();
     s.doneShortcut = $('#done-name').value.trim() || 'Иврит готово';
     save();
   };
-  ['#key', '#model', '#per', '#newper', '#goal', '#gender', '#voice', '#autostart', '#previewfirst', '#done-name'].forEach((sel) => { $(sel).onchange = persist; });
+  ['#key', '#model', '#per', '#newper', '#goal', '#gender', '#voice', '#autostart', '#previewfirst', '#autolisten', '#done-name'].forEach((sel) => { $(sel).onchange = persist; });
   const fillVoices = () => {
     const sel = $('#voice');
     if (!sel) return;

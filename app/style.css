@@ -169,3 +169,11 @@ label.btn { cursor: pointer; }
 .toggles { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 6px 0 2px; }
 .toggles .toggle { padding: 6px 10px; border: 1px solid var(--border); border-radius: 999px; }
 label.toggle.field { display: flex; margin: 10px 0; color: var(--text); }
+.answer-box { margin-top: 12px; min-height: 64px; }
+.big-mic { min-height: 56px; font-size: 18px; margin-top: 10px; }
+mark.miss { background: var(--bad-soft); color: var(--bad); border-radius: 4px; padding: 0 3px; }
+mark.extra { background: var(--warn-soft); color: inherit; border-radius: 4px; padding: 0 3px; text-decoration: line-through; }
+.card.flash-ok { box-shadow: inset 0 0 0 2px var(--ok); }
+.card.flash-warn { box-shadow: inset 0 0 0 2px var(--warn); }
+.card.flash-bad { box-shadow: inset 0 0 0 2px var(--bad); }
+.card { transition: box-shadow .2s; }
