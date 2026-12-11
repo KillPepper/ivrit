@@ -1,67 +1,99 @@
 // Логика бота: урок в чате. Ответ голосовым или текстом → проверка →
-// верно: 👍 и сразу следующая фраза; ошибка: правильный вариант голосом → повтори → дальше.
+// верно: 👍 и сразу следующая фраза; ошибка: какие слова не те + правильный вариант голосом → повтори → дальше.
+// Много пользователей: у каждого свой язык (ru/en), прогресс, тариф, лимиты и приглашения.
 import { BASE_ITEMS, SETS } from '../../app/content.js';
 import { bestMatch, similarity, diffWords, esc, tokens, hasHebrew } from './match.js';
 import { grade, buildLesson, shuffle, INTERVALS, MIN, DAY } from './srs.js';
+import { T, LANGS, itemText, setTitle } from './i18n.js';
 
 const byId = new Map(BASE_ITEMS.map((i) => [i.id, i]));
 const OK = 0.85;      // засчитываем ответ
 const MINOR = 0.6;    // «почти»
 const REPEAT_OK = 0.8;
-const DUNNO = /^(не\s*(знаю|помню)|хз|пас|\?+|я\s*не\s*знаю|לא\s*יודע)$/i;
+const DUNNO = /^(не\s*(знаю|помню)|я\s*не\s*знаю|хз|пас|\?+|don'?t\s*know|i\s*don'?t\s*know|no\s*idea|pass|idk|לא\s*יודע(ת)?)$/i;
+const TRIAL_DAYS = 14;
+const REF_DAYS = 7;
 
-const defaultState = () => ({
-  settings: { perLesson: 4, newPerLesson: 3, activeSet: 'be_past', times: [9, 13, 17, 20], paused: false },
+const defaultSettings = () => ({ perLesson: 4, newPerLesson: 3, activeSet: 'be_past', times: [9, 13, 17, 20], paused: false });
+const newUser = (from, nowTs) => ({
+  id: String(from.id),
+  name: [from.first_name, from.last_name].filter(Boolean).join(' ').slice(0, 60),
+  lang: null,
+  langGuess: /^(ru|uk|be|kk)/.test(from.language_code || '') ? 'ru' : 'en',
+  settings: defaultSettings(),
   srs: {},
   stats: { days: {}, tasks: 0, firstTry: 0, lessons: 0 },
   lesson: null,
+  plan: 'free',
+  trialUntil: nowTs + TRIAL_DAYS * DAY,
+  refBy: null,
+  refs: 0,
+  usage: { day: '', voice: 0 },
+  createdAt: nowTs,
   lastUpdate: 0,
   lastActive: 0,
 });
 
 const kb = (rows) => ({ inline_keyboard: rows });
 const btn = (text, data) => ({ text, callback_data: data });
+const langKb = kb([[btn('🇷🇺 Русский', 'lang:ru'), btn('🇬🇧 English', 'lang:en')]]);
 
 export function createBot({ tg, speech, store, env = {}, now = () => Date.now() }) {
   const TZ = env.TZ_NAME || 'Asia/Jerusalem';
+  const OPEN = env.ACCESS === 'open';
+  const FREE_VOICE = +env.FREE_VOICE_PER_DAY || 20;
   const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' });
   const local = (ts) => {
     const p = Object.fromEntries(fmt.formatToParts(new Date(ts)).map((x) => [x.type, x.value]));
     return { day: `${p.year}-${p.month}-${p.day}`, hour: +p.hour };
   };
 
-  async function load() {
-    const st = (await store.get('state')) || defaultState();
-    const d = defaultState();
-    st.settings = { ...d.settings, ...st.settings };
-    st.stats = { ...d.stats, ...st.stats };
-    st.srs ||= {};
-    return st;
+  // ---------- хранилище ----------
+  const getUser = (id) => store.get(`u:${id}`);
+  const saveUser = (u) => store.put(`u:${u.id}`, u);
+  async function ownerId() {
+    return env.OWNER_ID ? String(env.OWNER_ID) : await store.get('owner');
   }
-  const save = (st) => store.put('state', st);
+  async function addToList(key, value) {
+    const list = (await store.get(key)) || [];
+    if (!list.includes(value)) { list.push(value); await store.put(key, list); }
+  }
+  function normalize(u) {
+    u.settings = { ...defaultSettings(), ...u.settings };
+    u.stats ||= { days: {}, tasks: 0, firstTry: 0, lessons: 0 };
+    u.srs ||= {};
+    u.usage ||= { day: '', voice: 0 };
+    return u;
+  }
 
-  // ---------- отправка ----------
-  let chat = null; // id чата владельца в рамках одного обновления
+  // ---------- контекст текущего пользователя ----------
+  let chat = null;
+  let tx = T('ru');
+  let lang = 'ru';
+  let isOwner = false;
+  const use = (u) => { chat = u.id; lang = u.lang || u.langGuess || 'ru'; tx = T(lang); };
+
   const send = (text, markup, extra = {}) =>
     tg.call('sendMessage', { chat_id: chat, text, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, reply_markup: markup, ...extra });
   const clearKb = (messageId) => messageId && tg.call('editMessageReplyMarkup', { chat_id: chat, message_id: messageId, reply_markup: kb([]) }).catch(() => {});
   const react = (messageId, emoji = '👍') => messageId && tg.call('setMessageReaction', { chat_id: chat, message_id: messageId, reaction: [{ type: 'emoji', emoji }] }).catch(() => {});
 
-  // Озвучка с кешем: один раз сгенерировали — дальше Telegram отдаёт по file_id бесплатно.
+  // Озвучка с общим кешем на всех: один раз сгенерировали — дальше Telegram отдаёт по file_id бесплатно.
   async function sendVoice(item, slow = false) {
     if (!speech?.canSpeak) return;
     const key = `tts:${slow ? 's' : 'n'}:${item.id}`;
-    const markup = slow ? undefined : kb([[btn('🐢 Медленнее', `slow:${item.id}`)]]);
+    const markup = slow ? undefined : kb([[btn(tx.slow, `slow:${item.id}`)]]);
     try {
       const cached = await store.get(key);
       if (cached) {
-        await tg.call(cached.kind === 'audio' ? 'sendAudio' : 'sendVoice', { chat_id: chat, [cached.kind === 'audio' ? 'audio' : 'voice']: cached.id, reply_markup: markup });
+        const audio = cached.kind === 'audio';
+        await tg.call(audio ? 'sendAudio' : 'sendVoice', { chat_id: chat, [audio ? 'audio' : 'voice']: cached.id, reply_markup: markup });
         return;
       }
       tg.call('sendChatAction', { chat_id: chat, action: 'record_voice' }).catch(() => {});
-      const audio = await speech.speak(item.he, slow);
-      const res = await tg.upload(audio.kind === 'voice' ? 'sendVoice' : 'sendAudio', { chat_id: chat, reply_markup: markup },
-        audio.kind === 'voice' ? 'voice' : 'audio', audio.blob, audio.kind === 'voice' ? 'say.ogg' : 'say.mp3');
+      const a = await speech.speak(item.he, slow);
+      const isVoice = a.kind === 'voice';
+      const res = await tg.upload(isVoice ? 'sendVoice' : 'sendAudio', { chat_id: chat, reply_markup: markup }, isVoice ? 'voice' : 'audio', a.blob, isVoice ? 'say.ogg' : 'say.mp3');
       const id = res.voice?.file_id || res.audio?.file_id;
       if (id) await store.put(key, { kind: res.voice ? 'voice' : 'audio', id });
     } catch (e) {
@@ -69,39 +101,52 @@ export function createBot({ tg, speech, store, env = {}, now = () => Date.now() 
     }
   }
 
-  // ---------- статистика ----------
-  function bumpDay(st) {
+  // ---------- тариф ----------
+  const isPro = (u) => isOwner || u.plan === 'pro' || (u.trialUntil || 0) > now();
+  const dateStr = (ts) => new Date(ts).toLocaleDateString(lang === 'en' ? 'en-GB' : 'ru-RU', { timeZone: TZ, day: 'numeric', month: 'long' });
+  function voiceAllowed(u) {
     const d = local(now()).day;
-    st.stats.days[d] = (st.stats.days[d] || 0) + 1;
+    if (u.usage.day !== d) u.usage = { day: d, voice: 0 };
+    return isPro(u) || u.usage.voice < FREE_VOICE;
   }
-  function streak(st) {
+
+  // ---------- статистика ----------
+  function bumpDay(u) {
+    const d = local(now()).day;
+    u.stats.days[d] = (u.stats.days[d] || 0) + 1;
+  }
+  function streak(u) {
     let s = 0;
     let t = now();
-    if (!st.stats.days[local(t).day]) t -= DAY;
-    while (st.stats.days[local(t).day]) { s++; t -= DAY; }
+    if (!u.stats.days[local(t).day]) t -= DAY;
+    while (u.stats.days[local(t).day]) { s++; t -= DAY; }
     return s;
   }
-  function nextReminder(st) {
+  function nextReminder(u) {
     const h = local(now()).hour;
-    const times = [...st.settings.times].sort((a, b) => a - b);
-    if (!times.length || st.settings.paused) return null;
+    const times = [...u.settings.times].sort((a, b) => a - b);
+    if (!times.length || u.settings.paused) return null;
     const n = times.find((x) => x > h);
-    return n !== undefined ? `сегодня в ${n}:00` : `завтра в ${times[0]}:00`;
+    return n !== undefined ? tx.todayAt(n) : tx.tomorrowAt(times[0]);
   }
 
   // ---------- урок ----------
   function questionText(item) {
-    if (item.kind === 'situation') return `Ситуация — что скажешь?\n\n<b>${esc(item.ru)}</b>`;
-    if (item.kind === 'transform') return `${esc(item.ru)}:\n\n<b>${esc(item.src)}</b>`;
-    return `Как сказать на иврите?\n\n<b>${esc(item.ru)}</b>`;
+    const { q } = itemText(item, lang);
+    if (item.kind === 'situation') return `${tx.qSit}\n\n<b>${esc(q)}</b>`;
+    if (item.kind === 'transform') return `${esc(q)}:\n\n<b>${esc(item.src)}</b>`;
+    return `${tx.qSay}\n\n<b>${esc(q)}</b>`;
   }
-  const answerBlock = (html, item) => `<blockquote>${html}</blockquote>${item.note ? `\n<i>${esc(item.note)}</i>` : ''}`;
+  const answerBlock = (html, item) => {
+    const { note } = itemText(item, lang);
+    return `<blockquote>${html}</blockquote>${note ? `\n<i>${esc(note)}</i>` : ''}`;
+  };
 
-  async function startLesson(st, prefix = '') {
-    const { fresh, reviews } = buildLesson(st, BASE_ITEMS, SETS, now());
+  async function startLesson(u, prefix = '') {
+    const { fresh, reviews } = buildLesson(u, BASE_ITEMS, SETS, now());
     if (!fresh.length && !reviews.length) {
-      st.lesson = null;
-      await send(`${prefix}Всё повторено, новых фраз в наборах нет. 🎉`);
+      u.lesson = null;
+      await send(`${prefix}${tx.allDone}`);
       return;
     }
     const queue = [
@@ -109,21 +154,18 @@ export function createBot({ tg, speech, store, env = {}, now = () => Date.now() 
       ...fresh.map((i) => ({ id: i.id, step: 'intro', phase: 'new' })),
       ...shuffle(fresh).map((i) => ({ id: i.id, step: 'ask', phase: 'new' })),
     ];
-    st.lesson = { queue, pos: 0, total: 0, firstTry: 0, retried: [], skip: [], stage: null, tries: 0, msgId: null, at: now(), firstShown: false };
-    const parts = [];
-    if (reviews.length) parts.push(`повторить: ${reviews.length}`);
-    if (fresh.length) parts.push(`новых: ${fresh.length}`);
-    await showTask(st, `${prefix}<i>Урок · ${parts.join(', ')}</i>\n\n`);
+    u.lesson = { queue, pos: 0, total: 0, firstTry: 0, retried: [], skip: [], stage: null, tries: 0, msgId: null, at: now(), firstShown: false };
+    await showTask(u, `${prefix}<i>${tx.lessonHead(reviews.length, fresh.length)}</i>\n\n`);
   }
 
-  async function showTask(st, prefix = '') {
-    const L = st.lesson;
+  async function showTask(u, prefix = '') {
+    const L = u.lesson;
     while (L.pos < L.queue.length) {
       const t = L.queue[L.pos];
       if (!byId.has(t.id) || (t.step === 'ask' && L.skip.includes(t.id))) L.pos++;
       else break;
     }
-    if (L.pos >= L.queue.length) return finishLesson(st, prefix);
+    if (L.pos >= L.queue.length) return finishLesson(u, prefix);
     const t = L.queue[L.pos];
     const item = byId.get(t.id);
     L.tries = 0;
@@ -133,38 +175,39 @@ export function createBot({ tg, speech, store, env = {}, now = () => Date.now() 
     const counter = `<i>${L.pos + 1}/${L.queue.length}</i>`;
     if (t.step === 'intro') {
       L.stage = 'intro';
-      const m = await send(`${prefix}🆕 <b>Новая фраза</b> ${counter}\n\n${esc(item.kind === 'transform' ? `${item.ru}: ${item.src}` : item.ru)}\n${answerBlock(esc(item.he), item)}\n\nПослушай и повтори вслух 🎤`,
-        kb([[btn('Я это уже знаю', `known:${L.pos}`), btn('Дальше ➡️', `next:${L.pos}`)]]));
+      const { q } = itemText(item, lang);
+      const m = await send(`${prefix}🆕 <b>${tx.newPhrase}</b> ${counter}\n\n${esc(item.kind === 'transform' ? `${q}: ${item.src}` : q)}\n${answerBlock(esc(item.he), item)}\n\n${tx.listenRepeat}`,
+        kb([[btn(tx.known, `known:${L.pos}`), btn(tx.next, `next:${L.pos}`)]]));
       L.msgId = m.message_id;
       await sendVoice(item);
       return;
     }
     L.stage = 'ask';
-    const tip = L.firstShown ? '' : '\n\n<i>🎤 Ответь голосовым или текстом</i>';
+    const tip = L.firstShown ? '' : `\n\n<i>${tx.tip}</i>`;
     L.firstShown = true;
-    const label = t.phase === 'retry' ? '<i>ещё раз · </i>' : '';
+    const label = t.phase === 'retry' ? `<i>${tx.again}</i>` : '';
     const m = await send(`${prefix}${label}${counter}  ${questionText(item)}${tip}`,
-      kb([[btn('💡 Подсказка', `hint:${L.pos}`), btn('🤷 Не помню', `dunno:${L.pos}`)]]));
+      kb([[btn(tx.hint, `hint:${L.pos}`), btn(tx.dunno, `dunno:${L.pos}`)]]));
     L.msgId = m.message_id;
   }
 
-  async function advance(st, prefix = '') {
-    clearKb(st.lesson.msgId);
-    st.lesson.pos++;
-    await showTask(st, prefix);
+  async function advance(u, prefix = '') {
+    clearKb(u.lesson.msgId);
+    u.lesson.pos++;
+    await showTask(u, prefix);
   }
 
-  function finishTask(st, t, g) {
-    const L = st.lesson;
+  function finishTask(u, t, g) {
+    const L = u.lesson;
     const id = t.id;
-    L.undo = { srs: st.srs[id] ? { ...st.srs[id] } : null, counted: !t.retry, pushed: false };
+    L.undo = { srs: u.srs[id] ? { ...u.srs[id] } : null, counted: !t.retry, pushed: false };
     if (!t.retry) {
       L.total++;
-      st.stats.tasks++;
-      if (g === 'good') { L.firstTry++; st.stats.firstTry++; }
+      u.stats.tasks++;
+      if (g === 'good') { L.firstTry++; u.stats.firstTry++; }
     }
-    grade(st, id, g, now());
-    bumpDay(st);
+    grade(u, id, g, now());
+    bumpDay(u);
     if (g === 'again' && !L.retried.includes(id)) {
       L.retried.push(id);
       L.queue.push({ id, step: 'ask', phase: 'retry', retry: true });
@@ -172,55 +215,56 @@ export function createBot({ tg, speech, store, env = {}, now = () => Date.now() 
     }
   }
 
-  // «Я сказал правильно» — распознавание ошиблось, отменяем оценку и ставим «верно».
-  function acceptInstead(st, t) {
-    const L = st.lesson;
-    const u = L.undo;
-    if (!u) return;
-    if (u.srs) st.srs[t.id] = u.srs; else delete st.srs[t.id];
-    if (u.pushed) { L.queue.pop(); L.retried = L.retried.filter((x) => x !== t.id); }
-    if (u.counted) { L.total--; st.stats.tasks--; }
+  // «Я сказал правильно» — распознавание ошиблось: отменяем оценку и ставим «верно».
+  function acceptInstead(u, t) {
+    const L = u.lesson;
+    const un = L.undo;
+    if (!un) return;
+    if (un.srs) u.srs[t.id] = un.srs; else delete u.srs[t.id];
+    if (un.pushed) { L.queue.pop(); L.retried = L.retried.filter((x) => x !== t.id); }
+    if (un.counted) { L.total--; u.stats.tasks--; }
     L.undo = null;
-    finishTask(st, t, 'good');
+    finishTask(u, t, 'good');
   }
 
-  async function finishLesson(st, prefix = '') {
-    const L = st.lesson;
-    st.lesson = null;
-    st.stats.lessons++;
-    const nr = nextReminder(st);
-    const score = L.total ? `С первого раза: <b>${L.firstTry} из ${L.total}</b>\n` : '';
-    await send(`${prefix}🎉 <b>Урок готов!</b>\n${score}Серия: ${streak(st)} дн.${nr ? `\nСледующее напоминание — ${nr}.` : ''}`,
-      kb([[btn('Ещё урок ▶️', 'more')]]));
+  async function finishLesson(u, prefix = '') {
+    const L = u.lesson;
+    u.lesson = null;
+    u.stats.lessons++;
+    await send(`${prefix}${tx.done(L.firstTry, L.total, streak(u), nextReminder(u))}`, kb([[btn(tx.more, 'more')]]));
   }
 
-  async function onAnswer(st, text, msgId, heardByVoice) {
-    const L = st.lesson;
+  function markIntroduced(u, item) {
+    if (!u.srs[item.id]) u.srs[item.id] = { lvl: 0, due: now(), lapses: 0, seen: 0, introduced: now() };
+  }
+
+  async function onAnswer(u, text, msgId, heardByVoice) {
+    const L = u.lesson;
     const t = L.queue[L.pos];
     const item = byId.get(t.id);
     const heard = heardByVoice ? `🎤 <i>${esc(text)}</i>\n` : '';
 
-    if (L.stage === 'ask' && DUNNO.test(text.trim())) return onDunno(st);
+    if (L.stage === 'ask' && DUNNO.test(text.trim())) return onDunno(u);
     if (!hasHebrew(text)) {
-      await send(L.stage === 'ask' ? 'Ответь на иврите 🙂 Или нажми «🤷 Не помню».' : 'Повтори фразу на иврите 🙂 Или нажми «Дальше».');
+      await send(L.stage === 'ask' ? tx.answerHebrew : tx.repeatHebrew);
       return;
     }
 
     if (L.stage === 'ask') {
       const best = bestMatch(text, item);
       if (best.score >= OK) {
-        finishTask(st, t, L.hinted ? 'hard' : 'good');
+        finishTask(u, t, L.hinted ? 'hard' : 'good');
         react(msgId, best.score > 0.97 ? '🔥' : '👍');
-        return advance(st, `${heard}✅ ${esc(best.target)}\n\n`);
+        return advance(u, `${heard}✅ ${esc(best.target)}\n\n`);
       }
       const minor = best.score >= MINOR;
-      finishTask(st, t, minor ? 'hard' : 'again');
+      finishTask(u, t, minor ? 'hard' : 'again');
       clearKb(L.msgId);
       const d = diffWords(text, best.target);
       L.stage = 'repeat';
       L.target = best.target;
-      const m = await send(`${minor ? '🟡 <b>Почти</b>' : '❌ <b>Не так</b>'}\nТы: ${d.answer || '—'}\nНужно:\n${answerBlock(d.target, item)}\n\nПослушай и повтори голосом 🎤`,
-        kb([[btn('✅ Я сказал правильно, засчитать', `accept:${L.pos}`)], [btn('Пропустить ➡️', `next:${L.pos}`)]]));
+      const m = await send(`${minor ? tx.almost : tx.wrong}\n${tx.you}: ${d.answer || '—'}\n${tx.need}:\n${answerBlock(d.target, item)}\n\n${tx.repeatVoice}`,
+        kb([[btn(tx.accept, `accept:${L.pos}`)], [btn(tx.skip, `next:${L.pos}`)]]));
       L.msgId = m.message_id;
       await sendVoice(item);
       return;
@@ -231,126 +275,166 @@ export function createBot({ tg, speech, store, env = {}, now = () => Date.now() 
       const sc = Math.max(similarity(text, target), bestMatch(text, item).score);
       if (sc >= REPEAT_OK) {
         react(msgId, '👍');
-        if (L.stage === 'intro') markIntroduced(st, item);
-        return advance(st, `${heard}✓ Отлично!\n\n`);
+        if (L.stage === 'intro') markIntroduced(u, item);
+        return advance(u, `${heard}${tx.great}\n\n`);
       }
       L.tries++;
       if (L.tries >= 2) {
-        if (L.stage === 'intro') markIntroduced(st, item);
-        return advance(st, `${heard}Ничего, эта фраза ещё вернётся.\n\n`);
+        if (L.stage === 'intro') markIntroduced(u, item);
+        return advance(u, `${heard}${tx.willReturn}\n\n`);
       }
       const d = diffWords(text, target);
-      await send(`${heard}Ещё разок 🙂\nТы: ${d.answer || '—'}\nНужно:\n<blockquote>${d.target}</blockquote>`);
+      await send(`${heard}${tx.oneMore}\n${tx.you}: ${d.answer || '—'}\n${tx.need}:\n<blockquote>${d.target}</blockquote>`);
     }
   }
 
-  function markIntroduced(st, item) {
-    if (!st.srs[item.id]) st.srs[item.id] = { lvl: 0, due: now(), lapses: 0, seen: 0, introduced: now() };
-  }
-
-  async function onDunno(st) {
-    const L = st.lesson;
+  async function onDunno(u) {
+    const L = u.lesson;
     const t = L.queue[L.pos];
     const item = byId.get(t.id);
-    finishTask(st, t, 'again');
+    finishTask(u, t, 'again');
     L.undo = null;
     clearKb(L.msgId);
     L.stage = 'repeat';
     L.target = item.he;
-    const m = await send(`Правильно так:\n${answerBlock(esc(item.he), item)}\n\nПослушай и повтори голосом 🎤`, kb([[btn('Дальше ➡️', `next:${L.pos}`)]]));
+    const m = await send(`${tx.correctIs}\n${answerBlock(esc(item.he), item)}\n\n${tx.repeatVoice}`, kb([[btn(tx.next, `next:${L.pos}`)]]));
     L.msgId = m.message_id;
     await sendVoice(item);
   }
 
-  // ---------- меню ----------
-  async function showStats(st) {
-    const learned = Object.values(st.srs).filter((r) => r.lvl >= 2).length;
-    const due = Object.values(st.srs).filter((r) => r.due <= now()).length;
-    const pct = st.stats.tasks ? Math.round((st.stats.firstTry / st.stats.tasks) * 100) : 0;
-    await send(`📊 <b>Статистика</b>\nСерия: ${streak(st)} дн.\nВыучено фраз: ${learned} из ${BASE_ITEMS.length}\nЖдут повторения: ${due}\nОтветов: ${st.stats.tasks}, с первого раза ${pct}%\nУроков: ${st.stats.lessons}`);
-  }
-  function setsMarkup(st) {
-    return kb(SETS.map((s) => {
-      const items = BASE_ITEMS.filter((i) => i.set === s.id);
-      const seen = items.filter((i) => st.srs[i.id]).length;
-      return [btn(`${s.id === st.settings.activeSet ? '▶️ ' : ''}${s.title} · ${seen}/${items.length}`, `set:${s.id}`)];
-    }));
-  }
-  function timesMarkup(st) {
-    const hours = Array.from({ length: 17 }, (_, i) => i + 7);
-    const rows = [];
-    for (let i = 0; i < hours.length; i += 6) rows.push(hours.slice(i, i + 6).map((h) => btn(`${st.settings.times.includes(h) ? '✅' : ''}${h}`, `time:${h}`)));
-    rows.push([btn(st.settings.paused ? '▶️ Включить напоминания' : '⏸ Пауза напоминаний', 'pause')]);
-    return kb(rows);
-  }
-  const timesText = (st) => `⏰ <b>Напоминания</b> (время Израиля)\n${st.settings.paused ? 'Сейчас на паузе.' : `Сейчас: ${[...st.settings.times].sort((a, b) => a - b).map((h) => `${h}:00`).join(', ') || 'нет'}`}\nНажми на час, чтобы включить или выключить.`;
-
-  const HELP = `<b>Од паам</b> — иврит каждый день, по чуть-чуть.
-
-Я пишу фразу по-русски, ты отвечаешь на иврите <b>голосовым</b> (или текстом).
-✅ Правильно — сразу следующая.
-❌ Ошибка — покажу и озвучу правильный вариант, ты повторишь вслух.
-
-Сам напоминаю несколько раз в день — первая фраза приходит прямо в уведомлении.
-
-/lesson — урок сейчас
-/sets — что учим
-/times — когда напоминать
-/stats — статистика`;
-
-  async function onCommand(st, cmd) {
-    switch (cmd) {
-      case '/start':
-        await send(HELP);
-        return startLesson(st);
-      case '/lesson':
-        if (st.lesson) return resume(st, '');
-        return startLesson(st);
-      case '/stats': return showStats(st);
-      case '/sets': return send('📚 <b>Что учим</b>\nНовые фразы берутся из выбранного набора, потом из следующих.', setsMarkup(st));
-      case '/times': return send(timesText(st), timesMarkup(st));
-      default: return send(HELP);
-    }
-  }
-
   // Продолжить незаконченный урок: повторяем текущую фразу заново.
-  async function resume(st, prefix) {
-    const L = st.lesson;
-    if (now() - L.at > 6 * 60 * MIN) return startLesson(st, prefix);
+  async function resume(u, prefix) {
+    const L = u.lesson;
+    if (now() - L.at > 6 * 60 * MIN) return startLesson(u, prefix);
     clearKb(L.msgId);
     if (L.stage === 'repeat') L.pos++;
-    return showTask(st, prefix);
+    return showTask(u, prefix);
   }
 
-  async function onCallback(st, cb) {
+  // ---------- меню ----------
+  function statsText(u) {
+    const r = Object.values(u.srs);
+    return tx.stats({
+      streak: streak(u),
+      learned: r.filter((x) => x.lvl >= 2).length,
+      all: BASE_ITEMS.length,
+      due: r.filter((x) => x.due <= now()).length,
+      tasks: u.stats.tasks,
+      pct: u.stats.tasks ? Math.round((u.stats.firstTry / u.stats.tasks) * 100) : 0,
+      lessons: u.stats.lessons,
+    });
+  }
+  function setsMarkup(u) {
+    return kb(SETS.map((s) => {
+      const items = BASE_ITEMS.filter((i) => i.set === s.id);
+      const seen = items.filter((i) => u.srs[i.id]).length;
+      return [btn(`${s.id === u.settings.activeSet ? '▶️ ' : ''}${setTitle(s, lang)} · ${seen}/${items.length}`, `set:${s.id}`)];
+    }));
+  }
+  function timesMarkup(u) {
+    const hours = Array.from({ length: 17 }, (_, i) => i + 7);
+    const rows = [];
+    for (let i = 0; i < hours.length; i += 6) rows.push(hours.slice(i, i + 6).map((h) => btn(`${u.settings.times.includes(h) ? '✅' : ''}${h}`, `time:${h}`)));
+    rows.push([btn(u.settings.paused ? tx.unpause : tx.pause, 'pause')]);
+    return kb(rows);
+  }
+  const timesText = (u) => tx.times(u.settings.paused, [...u.settings.times].sort((a, b) => a - b).map((h) => `${h}:00`).join(', '));
+  const planText = (u) => tx.plan({ pro: isPro(u), paid: isOwner || u.plan === 'pro', until: dateStr(u.trialUntil || now()), limit: FREE_VOICE });
+  async function inviteText(u) {
+    const me = (await store.get('botname')) || env.BOT_USERNAME || 'OdPaamBot';
+    return tx.invite(`https://t.me/${me}?start=ref_${u.id}`, u.refs || 0);
+  }
+
+  async function adminText() {
+    const ids = (await store.get('users')) || [];
+    const wait = (await store.get('waitlist')) || [];
+    const today = local(now()).day;
+    const week = new Set(Array.from({ length: 7 }, (_, k) => local(now() - k * DAY).day));
+    let active1 = 0, active7 = 0, pro = 0, ru = 0, en = 0;
+    for (const id of ids) {
+      const x = await getUser(id);
+      if (!x) continue;
+      const days = Object.keys(x.stats?.days || {});
+      if (days.includes(today)) active1++;
+      if (days.some((d) => week.has(d))) active7++;
+      if (x.plan === 'pro') pro++;
+      if (x.lang === 'en') en++; else ru++;
+    }
+    return `🛠 <b>Админ</b>\nПользователей: ${ids.length} (ru ${ru}, en ${en})\nЗанимались сегодня: ${active1}\nЗа 7 дней: ${active7}\nPro: ${pro}\nВ списке ожидания: ${wait.length}\nДоступ: ${OPEN ? 'открыт' : 'по приглашениям'}`;
+  }
+
+  async function onCommand(u, cmd, arg) {
+    switch (cmd) {
+      case '/start':
+        if (u.lesson) return resume(u, '');
+        return startLesson(u);
+      case '/lesson':
+        if (u.lesson) return resume(u, '');
+        return startLesson(u);
+      case '/stats': return send(statsText(u));
+      case '/sets': return send(tx.setsTitle, setsMarkup(u));
+      case '/times': return send(timesText(u), timesMarkup(u));
+      case '/invite': return send(await inviteText(u));
+      case '/plan': return send(planText(u));
+      case '/lang': return send(tx.chooseLang, langKb);
+      case '/admin': if (isOwner) return send(await adminText()); break;
+      case '/grant': {
+        // /grant <id> [дней] — выдать Pro (без дней) или продлить пробный период.
+        if (!isOwner) break;
+        const [id, days] = (arg || '').split(/\s+/);
+        const x = id && (await getUser(id));
+        if (!x) return send('Нет такого пользователя.');
+        if (days) x.trialUntil = Math.max(now(), x.trialUntil || 0) + +days * DAY;
+        else x.plan = x.plan === 'pro' ? 'free' : 'pro';
+        await saveUser(x);
+        return send(`Готово: ${esc(x.name || x.id)} — ${x.plan}, пробный до ${dateStr(x.trialUntil)}`);
+      }
+    }
+    return send(tx.help());
+  }
+
+  async function onCallback(u, cb) {
     tg.call('answerCallbackQuery', { callback_query_id: cb.id }).catch(() => {});
     const [action, arg] = String(cb.data || '').split(':');
-    const L = st.lesson;
+    const mid = cb.message?.message_id;
+    const L = u.lesson;
     const live = L && String(L.pos) === arg; // кнопка относится к текущей фразе
     switch (action) {
+      case 'lang': {
+        if (!LANGS.includes(arg)) return;
+        const first = !u.lang;
+        u.lang = arg;
+        use(u);
+        tg.call('editMessageText', { chat_id: chat, message_id: mid, text: tx.langSet }).catch(() => {});
+        if (first) {
+          await send(`${tx.help()}\n\n${isPro(u) ? tx.welcomeTrial(Math.ceil(((u.trialUntil || now()) - now()) / DAY)) : ''}`);
+          return startLesson(u);
+        }
+        return;
+      }
       case 'more':
-        clearKb(cb.message?.message_id);
-        return st.lesson ? resume(st, '') : startLesson(st);
+        clearKb(mid);
+        return u.lesson ? resume(u, '') : startLesson(u);
       case 'slow': {
         const item = byId.get(arg);
         if (item) await sendVoice(item, true);
         return;
       }
       case 'set':
-        if (SETS.some((s) => s.id === arg)) st.settings.activeSet = arg;
-        return tg.call('editMessageReplyMarkup', { chat_id: chat, message_id: cb.message.message_id, reply_markup: setsMarkup(st) }).catch(() => {});
+        if (SETS.some((s) => s.id === arg)) u.settings.activeSet = arg;
+        return tg.call('editMessageReplyMarkup', { chat_id: chat, message_id: mid, reply_markup: setsMarkup(u) }).catch(() => {});
       case 'time': {
         const h = +arg;
-        const set = new Set(st.settings.times);
+        const set = new Set(u.settings.times);
         set.has(h) ? set.delete(h) : set.add(h);
-        st.settings.times = [...set];
-        return tg.call('editMessageText', { chat_id: chat, message_id: cb.message.message_id, text: timesText(st), parse_mode: 'HTML', reply_markup: timesMarkup(st) }).catch(() => {});
+        u.settings.times = [...set];
+        return tg.call('editMessageText', { chat_id: chat, message_id: mid, text: timesText(u), parse_mode: 'HTML', reply_markup: timesMarkup(u) }).catch(() => {});
       }
       case 'pause':
-        st.settings.paused = !st.settings.paused;
-        return tg.call('editMessageText', { chat_id: chat, message_id: cb.message.message_id, text: timesText(st), parse_mode: 'HTML', reply_markup: timesMarkup(st) }).catch(() => {});
+        u.settings.paused = !u.settings.paused;
+        return tg.call('editMessageText', { chat_id: chat, message_id: mid, text: timesText(u), parse_mode: 'HTML', reply_markup: timesMarkup(u) }).catch(() => {});
     }
-    if (!live) return clearKb(cb.message?.message_id);
+    if (!live) return clearKb(mid);
     const t = L.queue[L.pos];
     const item = byId.get(t.id);
     switch (action) {
@@ -358,24 +442,62 @@ export function createBot({ tg, speech, store, env = {}, now = () => Date.now() 
         if (L.stage !== 'ask') return;
         const w = tokens(item.he);
         L.hinted = true;
-        return send(`💡 Начало: <b>${esc(w.slice(0, Math.max(1, Math.floor(w.length / 3))).join(' '))} …</b>`);
+        return send(`${tx.hintStart} <b>${esc(w.slice(0, Math.max(1, Math.floor(w.length / 3))).join(' '))} …</b>`);
       }
       case 'dunno':
-        if (L.stage === 'ask') return onDunno(st);
+        if (L.stage === 'ask') return onDunno(u);
         return;
       case 'accept':
         if (L.stage !== 'repeat') return;
-        acceptInstead(st, t);
-        return advance(st, '✅ Засчитано.\n\n');
+        acceptInstead(u, t);
+        return advance(u, `${tx.accepted}\n\n`);
       case 'known':
         if (L.stage !== 'intro') return;
-        st.srs[item.id] = { lvl: 3, due: now() + INTERVALS[3], lapses: 0, seen: 1, last: now() };
+        u.srs[item.id] = { lvl: 3, due: now() + INTERVALS[3], lapses: 0, seen: 1, last: now() };
         L.skip.push(item.id);
-        return advance(st);
+        return advance(u);
       case 'next':
-        if (L.stage === 'intro') markIntroduced(st, item);
-        return advance(st);
+        if (L.stage === 'intro') markIntroduced(u, item);
+        return advance(u);
     }
+  }
+
+  // ---------- регистрация ----------
+  // Доступ: в режиме «по приглашениям» (по умолчанию) — владелец, приглашённые по ссылке
+  // и ALLOWED_IDS; остальные попадают в список ожидания. ACCESS=open — все.
+  async function register(from, startArg) {
+    const id = String(from.id);
+    let owner = await ownerId();
+    if (!owner) {
+      owner = id;
+      await store.put('owner', id);
+    }
+    const refBy = /^ref_\d+$/.test(startArg || '') ? startArg.slice(4) : null;
+    const referrer = refBy && refBy !== id ? await getUser(refBy) : null;
+    const allowed = OPEN || id === owner || !!referrer || String(env.ALLOWED_IDS || '').split(',').map((s) => s.trim()).includes(id);
+    const u = newUser(from, now());
+    if (!allowed) {
+      const wait = (await store.get('waitlist')) || [];
+      if (!wait.some((w) => w.id === id)) {
+        wait.push({ id, name: u.name, lang: u.langGuess, at: now() });
+        await store.put('waitlist', wait);
+      }
+      use(u);
+      await send(tx.waitlist);
+      return null;
+    }
+    if (referrer) {
+      u.refBy = referrer.id;
+      u.trialUntil += REF_DAYS * DAY;
+      normalize(referrer);
+      referrer.refs = (referrer.refs || 0) + 1;
+      referrer.trialUntil = Math.max(now(), referrer.trialUntil || 0) + REF_DAYS * DAY;
+      await saveUser(referrer);
+      tg.call('sendMessage', { chat_id: referrer.id, text: T(referrer.lang).invitedBonus }).catch(() => {});
+    }
+    await saveUser(u);
+    await addToList('users', id);
+    return u;
   }
 
   // ---------- входящие ----------
@@ -384,66 +506,82 @@ export function createBot({ tg, speech, store, env = {}, now = () => Date.now() 
     const cb = update.callback_query;
     const from = (msg || cb)?.from;
     const c = msg?.chat || cb?.message?.chat;
-    if (!from || !c || c.type !== 'private') return;
-    chat = c.id;
+    if (!from || !c || c.type !== 'private' || from.is_bot) return;
+    chat = String(c.id);
 
-    // Бот личный: им пользуется только владелец (первый, кто нажал /start, или OWNER_ID).
-    let owner = env.OWNER_ID ? String(env.OWNER_ID) : await store.get('owner');
-    if (!owner && msg?.text?.startsWith('/start')) {
-      owner = String(from.id);
-      await store.put('owner', owner);
-    }
-    if (String(from.id) !== String(owner)) {
-      if (msg) await send('Это личный бот для занятий. 🙂');
+    const [cmd, ...rest] = (msg?.text || '').trim().split(/\s+/);
+    const command = cmd?.startsWith('/') ? cmd.split('@')[0].toLowerCase() : null;
+    const arg = rest.join(' ');
+
+    let u = await getUser(from.id);
+    if (!u) {
+      u = await register(from, command === '/start' ? arg : '');
+      if (!u) return;
+      use(u);
+      await send(tx.chooseLang, langKb);
       return;
     }
+    normalize(u);
+    isOwner = u.id === (await ownerId());
+    use(u);
+    if (update.update_id <= u.lastUpdate) return;
+    u.lastUpdate = update.update_id;
+    u.lastActive = now();
+    u.blocked = false;
 
-    const st = await load();
-    if (update.update_id <= st.lastUpdate) return;
-    st.lastUpdate = update.update_id;
-    st.lastActive = now();
     try {
-      if (cb) await onCallback(st, cb);
-      else if (msg.text?.startsWith('/')) await onCommand(st, msg.text.split(/[\s@]/)[0]);
+      if (!u.lang && !(cb && cb.data?.startsWith('lang:'))) await send(tx.chooseLang, langKb);
+      else if (cb) await onCallback(u, cb);
+      else if (command) await onCommand(u, command, arg);
       else if (msg.voice || msg.audio || msg.video_note) {
-        if (!st.lesson) await startLesson(st, 'Начнём урок 🙂\n\n');
-        else if (!speech?.canHear) await send('Распознавание голоса пока не настроено — ответь текстом.');
+        if (!u.lesson) await startLesson(u, `${tx.letsStart}\n\n`);
+        else if (!speech?.canHear) await send(tx.noVoice);
+        else if (!voiceAllowed(u)) await send(tx.voiceLimit(FREE_VOICE));
         else {
           tg.call('sendChatAction', { chat_id: chat, action: 'typing' }).catch(() => {});
           const media = msg.voice || msg.audio || msg.video_note;
           const blob = await tg.download(media.file_id);
+          u.usage.voice++;
           const text = (await speech.transcribe(blob)).trim();
-          if (!text) await send('Не расслышал 🙈 Попробуй ещё раз, поближе к микрофону.');
-          else await onAnswer(st, text, msg.message_id, true);
+          if (!text) await send(tx.notHeard);
+          else await onAnswer(u, text, msg.message_id, true);
         }
       } else if (msg.text) {
-        if (!st.lesson) await startLesson(st);
-        else await onAnswer(st, msg.text, msg.message_id, false);
+        if (!u.lesson) await startLesson(u);
+        else await onAnswer(u, msg.text, msg.message_id, false);
       } else if (msg.photo) {
-        await send('Фото страниц из ульпана скоро научусь превращать в фразы. Пока — голосом или текстом 🙂');
+        await send(tx.photoSoon);
       }
     } catch (e) {
       console.error(e);
-      await send(`⚠️ Что-то пошло не так: ${esc(String(e.message || e).slice(0, 200))}`).catch(() => {});
+      await send(tx.error(esc(String(e.message || e).slice(0, 200)))).catch(() => {});
     } finally {
-      await save(st);
+      await saveUser(u);
     }
   }
 
-  // ---------- напоминания (раз в час) ----------
+  // ---------- напоминания (раз в час, всем по их расписанию) ----------
   async function tick() {
-    const owner = env.OWNER_ID || (await store.get('owner'));
-    if (!owner) return;
-    chat = owner;
-    const st = await load();
+    const ids = (await store.get('users')) || [];
+    const owner = await ownerId();
     const { hour } = local(now());
-    if (st.settings.paused || !st.settings.times.includes(hour)) return;
-    if (now() - st.lastActive < 90 * MIN) return; // только что занимался — не дёргаем
-    try {
-      if (st.lesson && now() - st.lesson.at < 6 * 60 * MIN) await resume(st, '⏰ Продолжим? Ты остановился здесь:\n\n');
-      else await startLesson(st, '⏰ <b>Время иврита!</b>\n');
-    } finally {
-      await save(st);
+    for (const id of ids) {
+      const u = await getUser(id);
+      if (!u || !u.lang || u.blocked) continue;
+      normalize(u);
+      if (u.settings.paused || !u.settings.times.includes(hour)) continue;
+      if (now() - (u.lastActive || 0) < 90 * MIN) continue; // только что занимался — не дёргаем
+      isOwner = u.id === owner;
+      use(u);
+      try {
+        if (u.lesson && now() - u.lesson.at < 6 * 60 * MIN) await resume(u, `${tx.resume}\n\n`);
+        else await startLesson(u, `${tx.reminder}\n`);
+      } catch (e) {
+        if (/blocked|deactivated|chat not found/i.test(String(e.message))) u.blocked = true;
+        else console.error('tick', id, e);
+      } finally {
+        await saveUser(u);
+      }
     }
   }
 

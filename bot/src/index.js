@@ -3,20 +3,21 @@
 //   TELEGRAM_TOKEN  — токен от @BotFather
 //   WEBHOOK_SECRET  — случайная строка, чтобы чужие не слали запросы в вебхук
 //   OPENAI_API_KEY  — распознавание голосовых и озвучка
+//   OWNER_ID        — (желательно) твой Telegram id: владелец, Pro навсегда, /admin
+// Переменные в wrangler.toml: ACCESS = "invite" | "open", FREE_VOICE_PER_DAY.
 import { createBot } from './bot.js';
 import { telegram } from './tg.js';
 import { openaiSpeech } from './speech.js';
 import { d1Store } from './store.js';
+import { COMMANDS } from './i18n.js';
 
 const makeBot = (env) => createBot({ tg: telegram(env.TELEGRAM_TOKEN), speech: openaiSpeech(env), store: d1Store(env.DB), env });
 
-const COMMANDS = [
-  { command: 'lesson', description: 'Урок сейчас' },
-  { command: 'sets', description: 'Что учим' },
-  { command: 'times', description: 'Когда напоминать' },
-  { command: 'stats', description: 'Статистика' },
-  { command: 'help', description: 'Как это работает' },
-];
+const DESCRIPTION = {
+  ru: 'Иврит каждый день: я пишу фразу по-русски, ты отвечаешь голосовым на иврите. Ошибся — покажу, где, и озвучу правильно, повторишь.',
+  en: 'A little Hebrew every day: I send a phrase in English, you answer in Hebrew with a voice message. Get it wrong — I show where, play it correctly, and you repeat.',
+};
+const SHORT = { ru: 'Иврит голосом, по чуть-чуть каждый день', en: 'Speak Hebrew, a little every day' };
 
 export default {
   async fetch(req, env, ctx) {
@@ -40,10 +41,15 @@ export default {
         allowed_updates: ['message', 'callback_query'],
         drop_pending_updates: true,
       });
-      out.commands = await tg.call('setMyCommands', { commands: COMMANDS });
-      out.description = await tg.call('setMyDescription', { description: 'Иврит каждый день: я пишу фразу по-русски, ты отвечаешь голосовым на иврите. Ошибся — озвучу правильно, повторишь.' });
-      out.short = await tg.call('setMyShortDescription', { short_description: 'Иврит голосом, по чуть-чуть каждый день' });
+      // По умолчанию — английский, для русскоязычных Telegram — русский.
+      for (const lang of ['en', 'ru']) {
+        const lc = lang === 'en' ? {} : { language_code: 'ru' };
+        out[`commands_${lang}`] = await tg.call('setMyCommands', { commands: COMMANDS[lang], ...lc });
+        out[`description_${lang}`] = await tg.call('setMyDescription', { description: DESCRIPTION[lang], ...lc });
+        out[`short_${lang}`] = await tg.call('setMyShortDescription', { short_description: SHORT[lang], ...lc });
+      }
       out.me = await tg.call('getMe');
+      await d1Store(env.DB).put('botname', out.me.username);
       return Response.json(out);
     }
     return new Response('ok');
