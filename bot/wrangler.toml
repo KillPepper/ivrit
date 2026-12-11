@@ -11,7 +11,7 @@ crons = ["0 * * * *"]
 [[d1_databases]]
 binding = "DB"
 database_name = "tagidli"
-database_id = "FILL_ME"
+database_id = "fd25a76e-d1e2-4dda-a570-4efef6b98627"
 
 [vars]
 TZ_NAME = "Asia/Jerusalem"
