@@ -1,6 +1,6 @@
-# Telegram-бот Tagit.ly. Секреты (токены, ключи) здесь НЕ хранятся —
+# Telegram-бот Tagid Li (@TagidLiBot). Секреты (токены, ключи) здесь НЕ хранятся —
 # они задаются командой `wrangler secret put ...` и живут только в Cloudflare.
-name = "tagitly-bot"
+name = "tagidli-bot"
 main = "src/index.js"
 compatibility_date = "2026-11-01"
 
@@ -10,7 +10,7 @@ crons = ["0 * * * *"]
 
 [[d1_databases]]
 binding = "DB"
-database_name = "tagitly"
+database_name = "tagidli"
 database_id = "FILL_ME"
 
 [vars]

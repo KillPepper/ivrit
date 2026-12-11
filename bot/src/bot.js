@@ -341,7 +341,7 @@ export function createBot({ tg, speech, store, env = {}, now = () => Date.now() 
   const timesText = (u) => tx.times(u.settings.paused, [...u.settings.times].sort((a, b) => a - b).map((h) => `${h}:00`).join(', '));
   const planText = (u) => tx.plan({ pro: isPro(u), paid: isOwner || u.plan === 'pro', until: dateStr(u.trialUntil || now()), limit: FREE_VOICE });
   async function inviteText(u) {
-    const me = (await store.get('botname')) || env.BOT_USERNAME || 'TagitlyBot';
+    const me = (await store.get('botname')) || env.BOT_USERNAME || 'TagidLiBot';
     return tx.invite(`https://t.me/${me}?start=ref_${u.id}`, u.refs || 0);
   }
 

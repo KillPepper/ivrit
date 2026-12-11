@@ -1,4 +1,4 @@
-# Telegram-бот Tagit.ly (@TagitlyBot) — «תגיד!», «скажи!»
+# Telegram-бот Tagid Li (@TagidLiBot) — תגיד לי, «скажи мне»
 
 Тот же метод, что в веб-приложении, но в Telegram:
 при первом /start пользователь выбирает язык заданий (русский или English), дальше бот пишет фразу на этом языке → ты отвечаешь **голосовым** (или текстом) на иврите →
@@ -43,9 +43,9 @@ npx wrangler secret put WEBHOOK_SECRET    # любая длинная случа
 ```
 cd bot
 npx wrangler login
-npx wrangler d1 create tagitly       # вписать database_id в wrangler.toml
+npx wrangler d1 create tagidli       # вписать database_id в wrangler.toml
 npx wrangler deploy
-curl -X POST -H "x-setup-key: <WEBHOOK_SECRET>" https://tagitly-bot.<аккаунт>.workers.dev/setup
+curl -X POST -H "x-setup-key: <WEBHOOK_SECRET>" https://tagidli-bot.<аккаунт>.workers.dev/setup
 ```
 
 Потом в Telegram открыть бота и нажать /start.
@@ -57,4 +57,4 @@ curl -X POST -H "x-setup-key: <WEBHOOK_SECRET>" https://tagitly-bot.<аккау�
 ## Чтобы бот «выскакивал» при входе в Telegram
 
 iPhone → Команды → Автоматизация → «+» → **Приложение** → Telegram → «Открыто» → «Выполнять сразу» →
-действие **«Открыть URL»**: `tg://resolve?domain=TagitlyBot`.
+действие **«Открыть URL»**: `tg://resolve?domain=TagidLiBot`.
