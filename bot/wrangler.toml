@@ -4,6 +4,12 @@ name = "tagidli-bot"
 main = "src/index.js"
 compatibility_date = "2026-11-01"
 
+# Мини-апп (одна HTML-страница) вшивается в воркер как текст.
+[[rules]]
+type = "Text"
+globs = ["**/*.html"]
+fallthrough = true
+
 [triggers]
 # Каждый час в :00 по UTC. Часы напоминаний задаются в боте по израильскому времени.
 crons = ["0 * * * *"]
@@ -15,6 +21,8 @@ database_id = "fd25a76e-d1e2-4dda-a570-4efef6b98627"
 
 [vars]
 TZ_NAME = "Asia/Jerusalem"
+# Адрес мини-аппа «Тренировка» (кнопки «▶️ Заниматься»).
+APP_URL = "https://tagidli-bot.tagidli.workers.dev/app"
 # invite — только владелец и приглашённые по ссылке (остальные в список ожидания); open — все.
 ACCESS = "invite"
 # Сколько голосовых ответов в день на бесплатном тарифе (после пробного периода).

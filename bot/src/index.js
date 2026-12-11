@@ -10,6 +10,8 @@ import { telegram } from './tg.js';
 import { openaiSpeech } from './speech.js';
 import { d1Store } from './store.js';
 import { COMMANDS } from './i18n.js';
+import { createApi } from './api.js';
+import MINIAPP_HTML from '../miniapp/index.html';
 
 const makeBot = (env) => createBot({ tg: telegram(env.TELEGRAM_TOKEN), speech: openaiSpeech(env), store: d1Store(env.DB), env });
 
@@ -31,6 +33,13 @@ export default {
       ctx.waitUntil(makeBot(env).handleUpdate(update).catch((e) => console.error(e)));
       return new Response('ok');
     }
+    if (url.pathname === '/app' || url.pathname === '/app/') {
+      return new Response(MINIAPP_HTML, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' } });
+    }
+    if (url.pathname.startsWith('/api/')) {
+      const api = createApi({ store: d1Store(env.DB), speech: openaiSpeech(env), env, cache: typeof caches !== 'undefined' ? caches.default : null });
+      return api.handle(req, url);
+    }
     if (url.pathname === '/setup' && req.method === 'POST') {
       if (!env.WEBHOOK_SECRET || req.headers.get('x-setup-key') !== env.WEBHOOK_SECRET) return new Response('forbidden', { status: 403 });
       const tg = telegram(env.TELEGRAM_TOKEN);
@@ -48,6 +57,8 @@ export default {
         out[`description_${lang}`] = await tg.call('setMyDescription', { description: DESCRIPTION[lang], ...lc });
         out[`short_${lang}`] = await tg.call('setMyShortDescription', { short_description: SHORT[lang], ...lc });
       }
+      // Кнопка меню слева от поля ввода — открывает тренировку.
+      out.menu = await tg.call('setChatMenuButton', { menu_button: { type: 'web_app', text: '▶️ Practice', web_app: { url: `${url.origin}/app` } } });
       out.me = await tg.call('getMe');
       await d1Store(env.DB).put('botname', out.me.username);
       return Response.json(out);

@@ -37,10 +37,14 @@ const newUser = (from, nowTs) => ({
 const kb = (rows) => ({ inline_keyboard: rows });
 const btn = (text, data) => ({ text, callback_data: data });
 const langKb = kb([[btn('🇷🇺 Русский', 'lang:ru'), btn('🇬🇧 English', 'lang:en')]]);
+const appBtn = (text, url) => ({ text, web_app: { url } });
 
 export function createBot({ tg, speech, store, env = {}, now = () => Date.now() }) {
   const TZ = env.TZ_NAME || 'Asia/Jerusalem';
   const OPEN = env.ACCESS === 'open';
+  const APP_URL = env.APP_URL || '';
+  // Кнопки «▶️ Заниматься» (мини-апп) и «в чате».
+  const practiceKb = (extra = []) => kb([...(APP_URL ? [[appBtn(tx.openApp, APP_URL)]] : []), [btn(tx.chatHere, 'chat')], ...extra]);
   const FREE_VOICE = +env.FREE_VOICE_PER_DAY || 20;
   const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' });
   const local = (ts) => {
@@ -231,7 +235,8 @@ export function createBot({ tg, speech, store, env = {}, now = () => Date.now() 
     const L = u.lesson;
     u.lesson = null;
     u.stats.lessons++;
-    await send(`${prefix}${tx.done(L.firstTry, L.total, streak(u), nextReminder(u))}`, kb([[btn(tx.more, 'more')]]));
+    await send(`${prefix}${tx.done(L.firstTry, L.total, streak(u), nextReminder(u))}`,
+      kb([[btn(tx.more, 'more')], ...(APP_URL ? [[appBtn(tx.openApp, APP_URL)]] : [])]));
   }
 
   function markIntroduced(u, item) {
@@ -366,11 +371,8 @@ export function createBot({ tg, speech, store, env = {}, now = () => Date.now() 
   async function onCommand(u, cmd, arg) {
     switch (cmd) {
       case '/start':
-        if (u.lesson) return resume(u, '');
-        return startLesson(u);
       case '/lesson':
-        if (u.lesson) return resume(u, '');
-        return startLesson(u);
+        return send(tx.practice, practiceKb());
       case '/stats': return send(statsText(u));
       case '/sets': return send(tx.setsTitle, setsMarkup(u));
       case '/times': return send(timesText(u), timesMarkup(u));
@@ -406,13 +408,15 @@ export function createBot({ tg, speech, store, env = {}, now = () => Date.now() 
         u.lang = arg;
         use(u);
         tg.call('editMessageText', { chat_id: chat, message_id: mid, text: tx.langSet }).catch(() => {});
+        if (APP_URL) tg.call('setChatMenuButton', { chat_id: chat, menu_button: { type: 'web_app', text: tx.openApp, web_app: { url: APP_URL } } }).catch(() => {});
         if (first) {
           await send(`${tx.help()}\n\n${isPro(u) ? tx.welcomeTrial(Math.ceil(((u.trialUntil || now()) - now()) / DAY)) : ''}`);
-          return startLesson(u);
+          return send(tx.practice, practiceKb());
         }
         return;
       }
       case 'more':
+      case 'chat':
         clearKb(mid);
         return u.lesson ? resume(u, '') : startLesson(u);
       case 'slow': {
@@ -574,8 +578,7 @@ export function createBot({ tg, speech, store, env = {}, now = () => Date.now() 
       isOwner = u.id === owner;
       use(u);
       try {
-        if (u.lesson && now() - u.lesson.at < 6 * 60 * MIN) await resume(u, `${tx.resume}\n\n`);
-        else await startLesson(u, `${tx.reminder}\n`);
+        await send(tx.reminderApp, practiceKb());
       } catch (e) {
         if (/blocked|deactivated|chat not found/i.test(String(e.message))) u.blocked = true;
         else console.error('tick', id, e);

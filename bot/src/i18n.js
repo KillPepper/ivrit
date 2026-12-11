@@ -8,7 +8,8 @@ const RU = {
   chooseLang: 'Выбери язык заданий:\nChoose your language:',
   help: (bot) => `<b>Tagid Li</b> (תגיד לי — «скажи мне») — иврит каждый день, по чуть-чуть.
 
-Я пишу фразу по-русски, ты отвечаешь на иврите <b>голосовым</b> (или текстом).
+<b>▶️ Заниматься</b> — тренировка: фраза звучит сама, ты держишь 🎤 и отвечаешь на иврите.
+Или прямо в чате: я пишу фразу по-русски, ты отвечаешь <b>голосовым</b> (или текстом).
 ✅ Правильно — сразу следующая.
 ❌ Ошибка — покажу, какие слова не те, озвучу правильный вариант, ты повторишь вслух.
 
@@ -72,13 +73,18 @@ const RU = {
   plan: (p) => `💳 <b>Тариф</b>: ${p.pro ? (p.paid ? 'Pro' : `пробный, до ${p.until}`) : 'бесплатный'}\n${p.pro ? 'Голосовые ответы без ограничений.' : `Голосовых ответов в день: ${p.limit}. Текстом — без ограничений.`}\n\nПодписка Pro скоро появится. Пока продлить пробный период можно приглашениями: /invite`,
   welcomeTrial: (days) => `🎁 У тебя ${days} дней без ограничений.`,
   langSet: 'Язык: русский 🇷🇺',
+  openApp: '▶️ Заниматься',
+  chatHere: '💬 Ответить здесь, в чате',
+  practice: '👇 Нажми <b>▶️ Заниматься</b>: фразы озвучены, отвечаешь голосом одной кнопкой, следующая открывается сама.',
+  reminderApp: '⏰ <b>Время иврита!</b> Пара минут — и готово 👇',
 };
 
 const EN = {
   chooseLang: 'Выбери язык заданий:\nChoose your language:',
   help: () => `<b>Tagid Li</b> (תגיד לי — “tell me”) — a little Hebrew every day.
 
-I send you a phrase in English, you answer in Hebrew with a <b>voice message</b> (or text).
+<b>▶️ Practice</b> — the phrase is spoken for you, you hold 🎤 and answer in Hebrew.
+Or right here in chat: I send a phrase in English, you answer with a <b>voice message</b> (or text).
 ✅ Right — the next one comes right away.
 ❌ Mistake — I show which words are off, play the correct version, and you repeat it out loud.
 
@@ -142,6 +148,10 @@ A few times a day I send you a lesson myself — the first phrase shows right in
   plan: (p) => `💳 <b>Plan</b>: ${p.pro ? (p.paid ? 'Pro' : `trial, until ${p.until}`) : 'free'}\n${p.pro ? 'Unlimited voice answers.' : `Voice answers per day: ${p.limit}. Text answers are unlimited.`}\n\nPro subscription is coming soon. For now you can extend your trial by inviting friends: /invite`,
   welcomeTrial: (days) => `🎁 You have ${days} days unlimited.`,
   langSet: 'Language: English 🇬🇧',
+  openApp: '▶️ Practice',
+  chatHere: '💬 Answer here in chat',
+  practice: '👇 Tap <b>▶️ Practice</b>: phrases are spoken for you, you answer by voice with one button, and the next one opens by itself.',
+  reminderApp: '⏰ <b>Hebrew time!</b> Just a couple of minutes 👇',
 };
 
 const DICT = { ru: RU, en: EN };
