@@ -6,7 +6,7 @@ export const LANGS = ['ru', 'en'];
 
 const RU = {
   chooseLang: 'Выбери язык заданий:\nChoose your language:',
-  help: (bot) => `<b>Од паам</b> — иврит каждый день, по чуть-чуть.
+  help: (bot) => `<b>Tagit.ly</b> (תגיד — «скажи!») — иврит каждый день, по чуть-чуть.
 
 Я пишу фразу по-русски, ты отвечаешь на иврите <b>голосовым</b> (или текстом).
 ✅ Правильно — сразу следующая.
@@ -76,7 +76,7 @@ const RU = {
 
 const EN = {
   chooseLang: 'Выбери язык заданий:\nChoose your language:',
-  help: () => `<b>Od Paam</b> — a little Hebrew every day.
+  help: () => `<b>Tagit.ly</b> (תגיד — “say it!”) — a little Hebrew every day.
 
 I send you a phrase in English, you answer in Hebrew with a <b>voice message</b> (or text).
 ✅ Right — the next one comes right away.
