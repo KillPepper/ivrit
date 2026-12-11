@@ -1,0 +1,17 @@
+# Telegram-бот «Од паам». Секреты (токены, ключи) здесь НЕ хранятся —
+# они задаются командой `wrangler secret put ...` и живут только в Cloudflare.
+name = "odpaam-bot"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+
+[triggers]
+# Каждый час в :00 по UTC. Часы напоминаний задаются в боте по израильскому времени.
+crons = ["0 * * * *"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "odpaam"
+database_id = "FILL_ME"
+
+[vars]
+TZ_NAME = "Asia/Jerusalem"
