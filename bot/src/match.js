@@ -1,6 +1,9 @@
 // Сравнение ответа с эталоном — та же логика, что в веб-приложении (app/app.js).
 export const norm = (s) => String(s || '')
   .normalize('NFC')
+  .toLowerCase()
+  .replace(/ё/g, 'е')
+  .replace(/[’‘]/g, "'")
   .replace(/[​-‏‪-‮⁦-⁩﻿]/g, '')
   .replace(/[֑-ׇ]/g, '')
   .replace(/[׳״'"`.,!?;:()\-–—־]/g, ' ')
@@ -29,9 +32,10 @@ const loose = (s) => squash(s).replace(/[וי]/g, '');
 export function similarity(answer, target) {
   return Math.max(simStr(squash(answer), squash(target)), simStr(loose(answer), loose(target)) - 0.03);
 }
-export function bestMatch(answer, item) {
-  let best = { score: 0, target: item.he };
-  for (const t of [item.he, ...(item.alt || [])]) {
+// targets — правильный ответ и допустимые варианты.
+export function bestMatch(answer, targets) {
+  let best = { score: 0, target: targets[0] };
+  for (const t of targets) {
     const sc = similarity(answer, t);
     if (sc > best.score) best = { score: sc, target: t };
   }

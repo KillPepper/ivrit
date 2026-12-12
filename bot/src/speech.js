@@ -2,11 +2,21 @@
 const VOICE_STYLE = 'Native Israeli Hebrew speaker, male. Speak modern Israeli Hebrew clearly, at a calm natural pace, like a friendly ulpan teacher.';
 const SLOW_STYLE = 'Native Israeli Hebrew speaker, male. Speak modern Israeli Hebrew very slowly and clearly, with a short pause between words, for a beginner.';
 
+// Стили озвучки: <язык> — обычный темп, <язык>-slow — медленно для повторения.
 const STYLES = {
   he: VOICE_STYLE,
+  'he-slow': SLOW_STYLE,
   slow: SLOW_STYLE,
-  ru: 'Native Russian speaker, male. Read the Russian text naturally and clearly, at a calm pace, like a friendly teacher giving a task. If there is a Hebrew phrase, read it in Hebrew.',
-  en: 'Native English speaker, male. Read the English text naturally and clearly, at a calm pace, like a friendly teacher giving a task. If there is a Hebrew phrase, read it in Hebrew.',
+  ru: 'Native Russian speaker, male. Read the Russian text naturally and clearly, at a calm pace, like a friendly teacher. If there is a Hebrew phrase, read it in Hebrew.',
+  'ru-slow': 'Native Russian speaker, male. Read the Russian text very slowly and clearly, with a short pause between words, for a beginner learning Russian.',
+  en: 'Native English speaker, male. Read the English text naturally and clearly, at a calm pace, like a friendly teacher. If there is a Hebrew phrase, read it in Hebrew.',
+  'en-slow': 'Native English speaker, male. Read the English text very slowly and clearly, with a short pause between words, for a beginner learning English.',
+};
+// Подсказка распознаванию: это ученик — записывать как сказано, без исправлений.
+const STT_PROMPT = {
+  he: 'תמלול מילה במילה של משפט קצר בעברית מדוברת. לא לתקן שגיאות.',
+  ru: 'Дословная расшифровка короткой фразы ученика по-русски. Не исправлять ошибки.',
+  en: 'Verbatim transcript of a short phrase spoken by an English learner. Do not correct mistakes.',
 };
 
 export function openaiSpeech(env) {
@@ -16,18 +26,17 @@ export function openaiSpeech(env) {
   return {
     canHear: true,
     canSpeak: true,
-    async transcribe(blob, filename = 'voice.ogg') {
+    async transcribe(blob, filename = 'voice.ogg', lang = 'he') {
       const fd = new FormData();
       fd.append('file', blob, filename);
       fd.append('model', env.STT_MODEL || 'gpt-4o-transcribe');
-      fd.append('language', 'he');
-      // Подсказка: это ученик, записывай как сказано, без исправлений.
-      fd.append('prompt', 'תמלול מילה במילה של משפט קצר בעברית מדוברת. לא לתקן שגיאות.');
+      fd.append('language', STT_PROMPT[lang] ? lang : 'he');
+      fd.append('prompt', STT_PROMPT[lang] || STT_PROMPT.he);
       const r = await fetch('https://api.openai.com/v1/audio/transcriptions', { method: 'POST', headers: auth, body: fd });
       if (!r.ok) throw new Error(`распознавание ${r.status}: ${(await r.text()).slice(0, 150)}`);
       return (await r.json()).text || '';
     },
-    // Для мини-аппа: mp3 (его играет любой браузер). style: he | slow | ru | en.
+    // Для мини-аппа: mp3 (его играет любой браузер). style: he | he-slow | ru | ru-slow | en | en-slow.
     async speakMp3(text, style) {
       const r = await fetch('https://api.openai.com/v1/audio/speech', {
         method: 'POST',
@@ -43,7 +52,8 @@ export function openaiSpeech(env) {
       if (!r.ok) throw new Error(`озвучка ${r.status}: ${(await r.text()).slice(0, 150)}`);
       return r.arrayBuffer();
     },
-    async speak(text, slow) {
+    // Голосовое для чата (opus). lang — язык текста.
+    async speak(text, slow, lang = 'he') {
       const r = await fetch('https://api.openai.com/v1/audio/speech', {
         method: 'POST',
         headers: { ...auth, 'content-type': 'application/json' },
@@ -51,7 +61,7 @@ export function openaiSpeech(env) {
           model: env.TTS_MODEL || 'gpt-4o-mini-tts',
           voice: env.TTS_VOICE || 'onyx',
           input: text,
-          instructions: slow ? SLOW_STYLE : VOICE_STYLE,
+          instructions: STYLES[slow ? `${lang}-slow` : lang] || (slow ? SLOW_STYLE : VOICE_STYLE),
           response_format: 'opus',
         }),
       });

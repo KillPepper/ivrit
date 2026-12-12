@@ -1,22 +1,28 @@
 // Тексты интерфейса бота: русский и английский.
 import { BASE_ITEMS, SETS } from '../../app/content.js';
 import { ITEMS_EN, INSTR_EN, SETS_EN } from './content_en.js';
+import { langName, FLAG } from './langs.js';
+
+const N = (ui) => (code, form) => langName(code, ui, form);
+const nr = N('ru'), ne = N('en');
 
 export const LANGS = ['ru', 'en'];
 
 const RU = {
   chooseLang: 'Выбери язык заданий:\nChoose your language:',
-  help: (bot) => `<b>Tagid Li</b> (תגיד לי — «скажи мне») — иврит каждый день, по чуть-чуть.
+  help: () => `<b>Tagid Li</b> (תגיד לי — «скажи мне») — иврит, английский или русский каждый день, по чуть-чуть.
 
-<b>▶️ Заниматься</b> — тренировка: фраза звучит сама, ты держишь 🎤 и отвечаешь на иврите.
-Или прямо в чате: я пишу фразу по-русски, ты отвечаешь <b>голосовым</b> (или текстом).
-✅ Правильно — сразу следующая.
-❌ Ошибка — покажу, какие слова не те, озвучу правильный вариант, ты повторишь вслух.
+<b>▶️ Заниматься</b> — там три режима:
+🎤 <b>Тренировка</b> — фраза звучит сама, ты держишь 🎤 и отвечаешь вслух. Верно — сразу следующая; ошибка — покажу, какие слова не те, озвучу правильно, повторишь.
+🎧 <b>Аудиоурок</b> — без рук, как Пимслер: слушаешь, отвечаешь в паузу, слышишь правильный ответ. Можно прислать файлом в чат — слушать в машине или на прогулке.
+💬 <b>Разговор</b> — живой диалог с ИИ: врач, магазин, сосед, такси… Поправлю ошибки по ходу.
 
-Несколько раз в день я сам присылаю урок — первая фраза видна прямо в уведомлении.
+Учить можно любой язык с любого: /learn
+Можно и прямо в чате: я пишу фразу, ты отвечаешь <b>голосовым</b> или текстом.
 
 /lesson — урок сейчас
-/sets — что учим
+/learn — какой язык учим
+/sets — наборы фраз
 /times — когда напоминать
 /stats — статистика
 /invite — пригласить друга
@@ -32,7 +38,7 @@ const RU = {
   dunno: '🤷 Не помню',
   tip: '🎤 Ответь голосовым или текстом',
   again: 'ещё раз · ',
-  qSay: 'Как сказать на иврите?',
+  qSay: (L) => `Как сказать ${nr(L, 'prep')}?`,
   qSit: 'Ситуация — что скажешь?',
   great: '✓ Отлично!',
   willReturn: 'Ничего, эта фраза ещё вернётся.',
@@ -47,8 +53,8 @@ const RU = {
   correctIs: 'Правильно так:',
   accepted: '✅ Засчитано.',
   hintStart: '💡 Начало:',
-  answerHebrew: 'Ответь на иврите 🙂 Или нажми «🤷 Не помню».',
-  repeatHebrew: 'Повтори фразу на иврите 🙂 Или нажми «Дальше».',
+  answerIn: (L) => `Ответь ${nr(L, 'prep')} 🙂 Или нажми «🤷 Не помню».`,
+  repeatIn: (L) => `Повтори фразу ${nr(L, 'prep')} 🙂 Или нажми «Дальше».`,
   done: (first, total, streak, next) => `🎉 <b>Урок готов!</b>\n${total ? `С первого раза: <b>${first} из ${total}</b>\n` : ''}Серия: ${streak} дн.${next ? `\nСледующее напоминание — ${next}.` : ''}`,
   todayAt: (h) => `сегодня в ${h}:00`,
   tomorrowAt: (h) => `завтра в ${h}:00`,
@@ -59,7 +65,8 @@ const RU = {
   pause: '⏸ Пауза напоминаний',
   unpause: '▶️ Включить напоминания',
   resume: '⏰ Продолжим? Ты остановился здесь:',
-  reminder: '⏰ <b>Время иврита!</b>',
+  why: '💡',
+  altOk: 'Так тоже можно. Ещё вариант:',
   letsStart: 'Начнём урок 🙂',
   noVoice: 'Распознавание голоса пока не настроено — ответь текстом.',
   notHeard: 'Не расслышал 🙈 Попробуй ещё раз, поближе к микрофону.',
@@ -75,23 +82,29 @@ const RU = {
   langSet: 'Язык: русский 🇷🇺',
   openApp: '▶️ Заниматься',
   chatHere: '💬 Ответить здесь, в чате',
-  practice: '👇 Нажми <b>▶️ Заниматься</b>: фразы озвучены, отвечаешь голосом одной кнопкой, следующая открывается сама.',
-  reminderApp: '⏰ <b>Время иврита!</b> Пара минут — и готово 👇',
+  practice: '👇 Нажми <b>▶️ Заниматься</b>: 🎤 тренировка голосом, 🎧 аудиоурок без рук, 💬 разговор с ИИ.',
+  reminderApp: (L) => `⏰ <b>Время ${nr(L, 'gen')}!</b> Пара минут — и готово 👇`,
+  learnAsk: 'Какой язык учим?',
+  fromAsk: (L) => `Учим ${nr(L, 'nom')}. На каком языке давать задания?`,
+  pairSet: (L, F) => `Учим: ${FLAG[L]} <b>${nr(L, 'nom')}</b> · задания: ${FLAG[F]} ${nr(F, 'prep')}\nПрогресс по каждой паре языков хранится отдельно.`,
+  langBtn: (c) => `${FLAG[c]} ${nr(c, 'nom')[0].toUpperCase()}${nr(c, 'nom').slice(1)}`,
 };
 
 const EN = {
   chooseLang: 'Выбери язык заданий:\nChoose your language:',
-  help: () => `<b>Tagid Li</b> (תגיד לי — “tell me”) — a little Hebrew every day.
+  help: () => `<b>Tagid Li</b> (תגיד לי — “tell me”) — a little Hebrew, English or Russian every day.
 
-<b>▶️ Practice</b> — the phrase is spoken for you, you hold 🎤 and answer in Hebrew.
-Or right here in chat: I send a phrase in English, you answer with a <b>voice message</b> (or text).
-✅ Right — the next one comes right away.
-❌ Mistake — I show which words are off, play the correct version, and you repeat it out loud.
+<b>▶️ Practice</b> has three modes:
+🎤 <b>Training</b> — the phrase is spoken for you, you hold 🎤 and answer out loud. Right — the next one comes at once; wrong — I show which words are off, play it correctly, and you repeat.
+🎧 <b>Audio lesson</b> — hands-free, Pimsleur style: listen, answer in the pause, hear the right answer. Send it to the chat as a file for the car or a walk.
+💬 <b>Conversation</b> — a real dialogue with AI: doctor, shop, neighbour, taxi… I correct mistakes as we go.
 
-A few times a day I send you a lesson myself — the first phrase shows right in the notification.
+Learn any of the three languages from any other: /learn
+Or right here in chat: I send a phrase, you answer with a <b>voice message</b> or text.
 
 /lesson — start a lesson
-/sets — what we’re learning
+/learn — which language to learn
+/sets — phrase sets
 /times — reminder times
 /stats — your progress
 /invite — invite a friend
@@ -107,7 +120,7 @@ A few times a day I send you a lesson myself — the first phrase shows right in
   dunno: '🤷 Don’t know',
   tip: '🎤 Answer with a voice message or text',
   again: 'again · ',
-  qSay: 'How do you say it in Hebrew?',
+  qSay: (L) => `How do you say it ${ne(L, 'prep')}?`,
   qSit: 'Situation — what would you say?',
   great: '✓ Great!',
   willReturn: 'No worries, this one will come back.',
@@ -122,8 +135,8 @@ A few times a day I send you a lesson myself — the first phrase shows right in
   correctIs: 'Here’s how to say it:',
   accepted: '✅ Counted.',
   hintStart: '💡 Starts with:',
-  answerHebrew: 'Answer in Hebrew 🙂 Or tap “🤷 Don’t know”.',
-  repeatHebrew: 'Repeat the phrase in Hebrew 🙂 Or tap “Next”.',
+  answerIn: (L) => `Answer ${ne(L, 'prep')} 🙂 Or tap “🤷 Don’t know”.`,
+  repeatIn: (L) => `Repeat the phrase ${ne(L, 'prep')} 🙂 Or tap “Next”.`,
   done: (first, total, streak, next) => `🎉 <b>Lesson done!</b>\n${total ? `First try: <b>${first} of ${total}</b>\n` : ''}Streak: ${streak} day${streak === 1 ? '' : 's'}.${next ? `\nNext reminder — ${next}.` : ''}`,
   todayAt: (h) => `today at ${h}:00`,
   tomorrowAt: (h) => `tomorrow at ${h}:00`,
@@ -134,7 +147,8 @@ A few times a day I send you a lesson myself — the first phrase shows right in
   pause: '⏸ Pause reminders',
   unpause: '▶️ Turn reminders on',
   resume: '⏰ Shall we continue? You stopped here:',
-  reminder: '⏰ <b>Hebrew time!</b>',
+  why: '💡',
+  altOk: 'That works too. Another way:',
   letsStart: 'Let’s start a lesson 🙂',
   noVoice: 'Voice recognition isn’t set up yet — please answer with text.',
   notHeard: 'Couldn’t hear that 🙈 Try again, closer to the mic.',
@@ -150,23 +164,16 @@ A few times a day I send you a lesson myself — the first phrase shows right in
   langSet: 'Language: English 🇬🇧',
   openApp: '▶️ Practice',
   chatHere: '💬 Answer here in chat',
-  practice: '👇 Tap <b>▶️ Practice</b>: phrases are spoken for you, you answer by voice with one button, and the next one opens by itself.',
-  reminderApp: '⏰ <b>Hebrew time!</b> Just a couple of minutes 👇',
+  practice: '👇 Tap <b>▶️ Practice</b>: 🎤 voice training, 🎧 hands-free audio lesson, 💬 AI conversation.',
+  reminderApp: (L) => `⏰ <b>${ne(L, 'nom')} time!</b> Just a couple of minutes 👇`,
+  learnAsk: 'Which language do you want to learn?',
+  fromAsk: (L) => `Learning ${ne(L, 'nom')}. Which language should the tasks be in?`,
+  pairSet: (L, F) => `Learning: ${FLAG[L]} <b>${ne(L, 'nom')}</b> · tasks: ${FLAG[F]} ${ne(F, 'prep')}\nProgress is kept separately for each language pair.`,
+  langBtn: (c) => `${FLAG[c]} ${ne(c, 'nom')}`,
 };
 
 const DICT = { ru: RU, en: EN };
 export const T = (lang) => DICT[lang] || RU;
-
-// Задание и подсказка на языке пользователя.
-export function itemText(item, lang) {
-  if (lang !== 'en') return { q: item.ru, note: item.note || '' };
-  if (item.kind === 'transform') return { q: INSTR_EN[item.ru] || item.ru, note: '' };
-  const e = ITEMS_EN[item.id];
-  return { q: e?.[0] || item.ru, note: e ? e[1] : item.note || '' };
-}
-export function setTitle(set, lang) {
-  return lang === 'en' ? SETS_EN[set.id]?.[0] || set.title : set.title;
-}
 
 // Для проверки: у всех ли фраз есть английский вариант.
 export const missingEn = () => BASE_ITEMS.filter((i) => i.kind !== 'transform' && !ITEMS_EN[i.id]).map((i) => i.id)
@@ -176,7 +183,8 @@ export const missingEn = () => BASE_ITEMS.filter((i) => i.kind !== 'transform' &
 export const COMMANDS = {
   ru: [
     { command: 'lesson', description: 'Урок сейчас' },
-    { command: 'sets', description: 'Что учим' },
+    { command: 'learn', description: 'Какой язык учим' },
+    { command: 'sets', description: 'Наборы фраз' },
     { command: 'times', description: 'Когда напоминать' },
     { command: 'stats', description: 'Статистика' },
     { command: 'invite', description: 'Пригласить друга' },
@@ -185,7 +193,8 @@ export const COMMANDS = {
   ],
   en: [
     { command: 'lesson', description: 'Start a lesson' },
-    { command: 'sets', description: 'What we’re learning' },
+    { command: 'learn', description: 'Which language to learn' },
+    { command: 'sets', description: 'Phrase sets' },
     { command: 'times', description: 'Reminder times' },
     { command: 'stats', description: 'Your progress' },
     { command: 'invite', description: 'Invite a friend' },

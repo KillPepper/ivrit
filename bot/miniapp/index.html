@@ -30,22 +30,25 @@
   .card { flex: 1; display: flex; flex-direction: column; justify-content: center; text-align: center; gap: 14px; padding: 8px 0; transition: background .25s; border-radius: 20px; }
   .label { color: var(--hint); font-size: 15px; }
   .prompt { font-size: 26px; font-weight: 650; line-height: 1.25; }
-  .src { font-size: 26px; direction: rtl; }
-  .he { font-size: 30px; font-weight: 650; direction: rtl; line-height: 1.3; }
-  .he.small { font-size: 24px; }
+  .src { font-size: 26px; }
+  .tgt { font-size: 30px; font-weight: 650; line-height: 1.3; }
+  .tgt.small { font-size: 24px; }
   .note { color: var(--hint); font-size: 15px; }
-  .heard { color: var(--hint); font-size: 18px; direction: rtl; }
+  .heard { color: var(--hint); font-size: 18px; }
   .heard s { color: var(--bad); }
-  .he u { text-decoration-color: var(--bad); text-decoration-thickness: 3px; text-underline-offset: 6px; }
-  .he u b { color: var(--bad); }
+  .tgt u { text-decoration-color: var(--bad); text-decoration-thickness: 3px; text-underline-offset: 6px; }
+  .tgt u b { color: var(--bad); }
   .verdict { font-size: 20px; font-weight: 700; }
   .verdict.ok { color: var(--ok); } .verdict.warn { color: var(--warn); } .verdict.bad { color: var(--bad); }
   .row { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
   .chip { border: 0; background: var(--bg2); color: var(--text); padding: 10px 16px; border-radius: 14px; font-size: 16px; }
   .chip.primary { background: var(--accent); color: var(--accent-text); }
+  .chip.on { outline: 2px solid var(--accent); }
+  .chip:disabled { opacity: .35; }
   .bottom { display: flex; flex-direction: column; align-items: center; gap: 12px; padding-top: 8px; }
   .mic { width: 96px; height: 96px; border-radius: 50%; border: 0; background: var(--accent); color: var(--accent-text);
-    font-size: 40px; box-shadow: 0 6px 20px rgba(0,0,0,.15); touch-action: none; position: relative; transition: transform .1s; }
+    font-size: 40px; box-shadow: 0 6px 20px rgba(0,0,0,.15); touch-action: none; position: relative; transition: transform .1s; flex: none; }
+  .mic.sm { width: 76px; height: 76px; font-size: 32px; }
   .mic.rec { background: var(--bad); transform: scale(1.12); }
   .mic.rec::after { content: ""; position: absolute; inset: -10px; border-radius: 50%; border: 4px solid var(--bad); opacity: .5; animation: ring 1s infinite; }
   .mic.busy { opacity: .6; }
@@ -56,12 +59,43 @@
   .micHint { color: var(--hint); font-size: 14px; min-height: 20px; text-align: center; }
   .flash-ok { background: rgba(32,163,90,.14); } .flash-bad { background: rgba(229,72,77,.12); } .flash-warn { background: rgba(224,161,0,.14); }
   .textrow { display: flex; gap: 8px; width: 100%; }
-  .textrow input { flex: 1; font-size: 20px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--bg2); background: var(--bg2); color: var(--text); direction: rtl; -webkit-user-select: text; user-select: text; }
+  .textrow input { flex: 1; min-width: 0; font-size: 20px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--bg2); background: var(--bg2); color: var(--text); -webkit-user-select: text; user-select: text; }
   .big { font-size: 54px; }
   .stat { font-size: 18px; }
   .start { width: 100%; padding: 16px; font-size: 19px; font-weight: 650; border-radius: 16px; border: 0; background: var(--accent); color: var(--accent-text); }
   .spinner { width: 28px; height: 28px; border: 3px solid var(--bg2); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; margin: 0 auto; }
   @keyframes spin { to { transform: rotate(360deg); } }
+  /* главная */
+  .home { flex: 1; display: flex; flex-direction: column; gap: 12px; justify-content: center; }
+  .pair { align-self: center; border: 0; background: var(--bg2); color: var(--text); border-radius: 20px; padding: 8px 16px; font-size: 17px; }
+  .mode { display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; border: 0; border-radius: 18px; padding: 16px; background: var(--bg2); color: var(--text); }
+  .mode.primary { background: var(--accent); color: var(--accent-text); }
+  .mode .ic { font-size: 34px; }
+  .mode b { display: block; font-size: 19px; }
+  .mode span { font-size: 14px; opacity: .75; }
+  .mode:disabled { opacity: .4; }
+  .center { text-align: center; }
+  .h2 { font-size: 20px; font-weight: 650; text-align: center; margin: 6px 0; }
+  /* аудиоурок */
+  .timer { height: 6px; width: 70%; margin: 0 auto; background: var(--bg2); border-radius: 6px; overflow: hidden; }
+  .timer i { display: block; height: 100%; width: 0; background: var(--accent); }
+  .ctl { width: 72px; height: 72px; border-radius: 50%; border: 0; font-size: 30px; background: var(--accent); color: var(--accent-text); }
+  .ctl.sec { width: 56px; height: 56px; font-size: 22px; background: var(--bg2); color: var(--text); }
+  /* разговор */
+  .scenes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .scene { border: 0; border-radius: 16px; padding: 14px 10px; background: var(--bg2); color: var(--text); font-size: 16px; }
+  .scene .e { font-size: 28px; display: block; }
+  .log { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 8px 2px; -webkit-overflow-scrolling: touch; }
+  .msg { max-width: 86%; padding: 10px 12px; border-radius: 16px; font-size: 18px; }
+  .msg.ai { align-self: flex-start; background: var(--bg2); border-bottom-left-radius: 4px; }
+  .msg.me { align-self: flex-end; background: var(--accent); color: var(--accent-text); border-bottom-right-radius: 4px; }
+  .msg .tr { font-size: 15px; color: var(--hint); margin-top: 4px; }
+  .msg .tools { display: flex; gap: 6px; margin-top: 6px; }
+  .msg .tools button { border: 0; background: rgba(127,127,127,.15); color: inherit; border-radius: 10px; padding: 3px 8px; font-size: 14px; }
+  .fix { align-self: flex-end; max-width: 86%; font-size: 15px; background: rgba(224,161,0,.14); border-radius: 12px; padding: 8px 10px; }
+  .fix b { font-size: 17px; }
+  .hintbox { width: 100%; background: rgba(32,163,90,.12); border-radius: 12px; padding: 8px 12px; font-size: 16px; }
+  .talkbar { display: flex; align-items: center; justify-content: center; gap: 18px; width: 100%; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -73,38 +107,69 @@
   const initData = tg?.initData || new URLSearchParams(location.hash.slice(1)).get('initData') || '';
   const API = location.origin;
   const $ = (s) => document.querySelector(s);
-  const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const app = $('#app');
+  const FLAG = { he: '🇮🇱', en: '🇬🇧', ru: '🇷🇺' };
+  const LANGS = ['he', 'en', 'ru'];
 
   const L = {
     ru: {
+      names: { he: ['иврит', 'на иврите', 'иврита'], en: ['английский', 'по-английски', 'английского'], ru: ['русский', 'по-русски', 'русского'] },
       start: '▶️ Начать урок', streak: (n) => `🔥 Серия: ${n} дн.`, learned: (a, b) => `Выучено фраз: ${a} из ${b}`,
-      howTo: 'Как сказать на иврите?', situation: 'Ситуация — что скажешь?', newPhrase: '🆕 Новая фраза', again: 'Ещё раз',
+      howTo: (l) => `Как сказать ${L.ru.names[l][1]}?`, situation: 'Ситуация — что скажешь?', newPhrase: '🆕 Новая фраза', again: 'Ещё раз',
       hold: 'Держи 🎤 и говори', holdRepeat: 'Держи 🎤 и повтори', release: 'Отпусти, когда закончишь', checking: 'Проверяю…',
-      tooShort: 'Держи кнопку, пока говоришь', notHeard: 'Не расслышал 🙈 Ещё раз', notHebrew: 'Скажи на иврите 🙂',
+      tooShort: 'Держи кнопку, пока говоришь', notHeard: 'Не расслышал 🙈 Ещё раз', sayIn: (l) => `Скажи ${L.ru.names[l][1]} 🙂`,
       ok: 'Верно!', almost: 'Почти', wrong: 'Не так', great: 'Отлично!', willReturn: 'Ничего, эта фраза вернётся',
       you: 'Ты сказал', dunno: '🤷 Не помню', hint: '💡 Подсказка', next: 'Дальше ➡️', skip: 'Пропустить ➡️', accept: '✅ Я сказал правильно', known: 'Уже знаю',
-      repeatNow: 'Послушай и повтори', typeHere: 'Напиши на иврите', send: 'OK',
-      done: 'Урок готов!', firstTry: (a, b) => `С первого раза: ${a} из ${b}`, more: 'Ещё урок', close: 'Закрыть',
-      allDone: 'Всё повторено! Новых фраз пока нет 🎉', noMic: 'Микрофон недоступен — отвечай текстом', limit: (n) => `Бесплатные голосовые на сегодня закончились (${n}). Отвечай текстом или пригласи друга в боте: /invite`,
-      err: 'Ошибка связи. Попробуй ещё раз', openBot: 'Открой бота и нажми /start', micAsk: 'Разреши доступ к микрофону, чтобы отвечать голосом',
+      repeatNow: 'Послушай и повтори', typeIn: (l) => `Напиши ${L.ru.names[l][1]}`, send: 'OK', altOk: 'Так тоже можно. Ещё вариант:',
+      done: 'Урок готов!', firstTry: (a, b) => `С первого раза: ${a} из ${b}`, more: 'Ещё урок', close: 'Закрыть', home: '🏠 На главную',
+      allDone: 'Всё повторено, новых фраз нет 🎉', noMic: 'Микрофон недоступен — отвечай текстом', limit: (n) => `Бесплатные голосовые на сегодня закончились (${n}). Отвечай текстом или пригласи друга в боте: /invite`,
+      err: 'Ошибка связи. Попробуй ещё раз', openBot: 'Открой бота и нажми /start',
+      pairLine: (l, f) => `${FLAG[l]} Учу ${L.ru.names[l][0]} · ${FLAG[f]} с ${L.ru.names[f][2]} ✎`,
+      mTrain: 'Тренировка', mTrainD: 'Отвечаешь голосом, проверяю каждое слово',
+      mAudio: 'Аудиоурок', mAudioD: 'Без рук, как Пимслер: слушай и отвечай в паузы',
+      mTalk: 'Разговор', mTalkD: 'Диалог с ИИ: кафе, врач, такси, сосед…',
+      learnQ: 'Какой язык учишь?', fromQ: 'На каком языке задания?', save: 'Сохранить', pairNote: 'Прогресс по каждой паре хранится отдельно',
+      lang0: (l) => L.ru.names[l][0][0].toUpperCase() + L.ru.names[l][0].slice(1),
+      aTitle: '🎧 Аудиоурок', aIntro: 'Фраза прозвучит на одном языке — скажи её вслух на другом в паузу. Потом услышишь правильный ответ и повторишь.',
+      aHere: '▶️ Слушать здесь', aSend: '📩 Прислать файлом в чат', aSendD: 'Чтобы слушать с выключенным экраном — в машине, на прогулке',
+      aBuilding: (a, b) => `Собираю аудиоурок… ${a}/${b}`, aSent: '✅ Аудиоурок в чате с ботом. Слушай когда удобно!', aYourTurn: 'Скажи вслух…', aRepeat: 'Повтори', aListen: 'Слушай',
+      aMissed: '✗ Не вспомнил', aMissedOn: '✗ Вернётся позже', aCaption: 'Фразы урока',
+      tTitle: '💬 Разговор', tPick: 'Выбери ситуацию', tHint: '💡 Что сказать?', tEnd: 'Закончить', tDone: 'Разговор окончен 👏',
+      tFixes: 'Поправки:', tNoFixes: 'Ошибок не было — отлично!', tMore: 'Ещё разговор', tTr: '🌐', tThinking: '…', tFix: '✏️ Лучше так:',
+      tNoAi: 'Разговор пока недоступен', keyboard: '⌨️', micBtn: '🎤',
     },
     en: {
+      names: { he: ['Hebrew', 'in Hebrew', 'Hebrew'], en: ['English', 'in English', 'English'], ru: ['Russian', 'in Russian', 'Russian'] },
       start: '▶️ Start lesson', streak: (n) => `🔥 Streak: ${n} days`, learned: (a, b) => `Phrases learned: ${a} of ${b}`,
-      howTo: 'How do you say it in Hebrew?', situation: 'Situation — what would you say?', newPhrase: '🆕 New phrase', again: 'Again',
+      howTo: (l) => `How do you say it ${L.en.names[l][1]}?`, situation: 'Situation — what would you say?', newPhrase: '🆕 New phrase', again: 'Again',
       hold: 'Hold 🎤 and speak', holdRepeat: 'Hold 🎤 and repeat', release: 'Release when you’re done', checking: 'Checking…',
-      tooShort: 'Keep holding while you speak', notHeard: 'Couldn’t hear that 🙈 Try again', notHebrew: 'Say it in Hebrew 🙂',
+      tooShort: 'Keep holding while you speak', notHeard: 'Couldn’t hear that 🙈 Try again', sayIn: (l) => `Say it ${L.en.names[l][1]} 🙂`,
       ok: 'Correct!', almost: 'Almost', wrong: 'Not quite', great: 'Great!', willReturn: 'No worries, this one will come back',
       you: 'You said', dunno: '🤷 Don’t know', hint: '💡 Hint', next: 'Next ➡️', skip: 'Skip ➡️', accept: '✅ I said it right', known: 'I know this',
-      repeatNow: 'Listen and repeat', typeHere: 'Type in Hebrew', send: 'OK',
-      done: 'Lesson done!', firstTry: (a, b) => `First try: ${a} of ${b}`, more: 'Another lesson', close: 'Close',
-      allDone: 'Everything is reviewed! No new phrases yet 🎉', noMic: 'Microphone unavailable — answer with text', limit: (n) => `You’ve used today’s free voice answers (${n}). Answer with text or invite a friend in the bot: /invite`,
-      err: 'Connection error. Please try again', openBot: 'Open the bot and tap /start', micAsk: 'Allow microphone access to answer by voice',
+      repeatNow: 'Listen and repeat', typeIn: (l) => `Type ${L.en.names[l][1]}`, send: 'OK', altOk: 'That works too. Another way:',
+      done: 'Lesson done!', firstTry: (a, b) => `First try: ${a} of ${b}`, more: 'Another lesson', close: 'Close', home: '🏠 Home',
+      allDone: 'Everything is reviewed, no new phrases 🎉', noMic: 'Microphone unavailable — answer with text', limit: (n) => `You’ve used today’s free voice answers (${n}). Answer with text or invite a friend in the bot: /invite`,
+      err: 'Connection error. Please try again', openBot: 'Open the bot and tap /start',
+      pairLine: (l, f) => `${FLAG[l]} Learning ${L.en.names[l][0]} · ${FLAG[f]} from ${L.en.names[f][2]} ✎`,
+      mTrain: 'Training', mTrainD: 'Answer by voice, every word is checked',
+      mAudio: 'Audio lesson', mAudioD: 'Hands-free, Pimsleur style: listen and answer in the pauses',
+      mTalk: 'Conversation', mTalkD: 'Talk with AI: café, doctor, taxi, neighbour…',
+      learnQ: 'Which language are you learning?', fromQ: 'Which language for the tasks?', save: 'Save', pairNote: 'Progress is kept separately for each pair',
+      lang0: (l) => L.en.names[l][0],
+      aTitle: '🎧 Audio lesson', aIntro: 'You hear a phrase in one language — say it out loud in the other during the pause. Then you hear the right answer and repeat it.',
+      aHere: '▶️ Listen here', aSend: '📩 Send as a file to the chat', aSendD: 'To listen with the screen off — in the car or on a walk',
+      aBuilding: (a, b) => `Building the audio lesson… ${a}/${b}`, aSent: '✅ The audio lesson is in your chat with the bot. Listen any time!', aYourTurn: 'Say it out loud…', aRepeat: 'Repeat', aListen: 'Listen',
+      aMissed: '✗ Didn’t remember', aMissedOn: '✗ It will come back', aCaption: 'Lesson phrases',
+      tTitle: '💬 Conversation', tPick: 'Pick a situation', tHint: '💡 What to say?', tEnd: 'Finish', tDone: 'Conversation finished 👏',
+      tFixes: 'Corrections:', tNoFixes: 'No mistakes — great!', tMore: 'Another conversation', tTr: '🌐', tThinking: '…', tFix: '✏️ Better:',
+      tNoAi: 'Conversation isn’t available yet', keyboard: '⌨️', micBtn: '🎤',
     },
   };
   let t = L.ru;
-  let S = null; // данные урока
+  let S = null; // сессия: язык, пара, задания
   let muted = localStorage.getItem('tl.muted') === '1';
+  let screen = 0; // номер экрана — чтобы старые таймеры не трогали новый экран
 
   // ---------- сеть ----------
   async function post(path, body, isForm) {
@@ -125,19 +190,42 @@
   function unlockAudio() {
     try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); } catch {}
   }
-  const audioUrl = (id, v) => `${API}/api/audio?id=${encodeURIComponent(id)}&v=${v}&lang=${S?.lang || 'ru'}`;
-  function play(id, v) {
+  // Тихий звук прямо в нажатии — после этого iPhone даёт играть звук без нажатий.
+  function silentUnlock() {
+    const n = 2400, b = new Uint8Array(44 + n * 2), v = new DataView(b.buffer);
+    const w = (o, s) => [...s].forEach((c, i) => (b[o + i] = c.charCodeAt(0)));
+    w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, 24000, true); v.setUint32(28, 48000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+    try { player.src = URL.createObjectURL(new Blob([b], { type: 'audio/wav' })); player.play().catch(() => {}); } catch {}
+  }
+  const audioUrl = (id, k, slow) => `${API}/api/audio?id=${encodeURIComponent(id)}&k=${k}&l=${k === 'q' ? S.from : S.learn}&s=${slow ? 1 : 0}&v=2`;
+  let playing = null;
+  function playUrl(url, maxMs = 20000) {
     return new Promise((resolve) => {
-      if (muted && v === 'q') return resolve();
-      const done = () => { player.onended = player.onerror = null; clearTimeout(guard); resolve(); };
-      const guard = setTimeout(done, 12000);
+      const done = () => { player.onended = player.onerror = null; clearTimeout(guard); if (playing === done) playing = null; resolve(); };
+      const guard = setTimeout(done, maxMs);
+      if (playing) playing();
+      playing = done;
       player.onended = done;
       player.onerror = done;
-      player.src = audioUrl(id, v);
+      if (player.src === url && !player.paused && !player.ended) return; // уже играет (запущено в нажатии)
+      player.src = url;
       player.play().catch(done);
     });
   }
-  function stopAudio() { try { player.pause(); } catch {} }
+  function play(task, k, slow) {
+    if (muted && k === 'q') return Promise.resolve();
+    return playUrl(audioUrl(task.id, k, slow));
+  }
+  async function playText(text, l, slow) {
+    try {
+      const r = await fetch(API + '/api/tts', { method: 'POST', headers: { 'X-Init-Data': initData, 'content-type': 'application/json' }, body: JSON.stringify({ text, l: l || S.learn, slow: !!slow }) });
+      if (!r.ok) return;
+      const url = URL.createObjectURL(await r.blob());
+      await playUrl(url, 40000);
+    } catch {}
+  }
+  function stopAudio() { try { player.pause(); } catch {} if (playing) playing(); }
   function ding(okay) {
     if (!actx) return;
     const o = actx.createOscillator(), g = actx.createGain();
@@ -166,8 +254,9 @@
     for (const m of ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', 'audio/ogg']) if (MediaRecorder.isTypeSupported?.(m)) return m;
     return '';
   }
+  const fileName = (blob) => (blob.type.includes('mp4') ? 'a.mp4' : 'a.webm');
 
-  // Кнопка: держать — запись, отпустить — проверка. Короткое касание — запись до следующего касания.
+  // Кнопка: держать — запись, отпустить — отправка. Короткое касание — запись до следующего касания.
   function bindMic(btn, onAudio) {
     let rec = null, chunks = [], t0 = 0, toggled = false, timer = null;
     const hint = $('#micHint');
@@ -183,16 +272,16 @@
         const blob = new Blob(chunks, { type: rec.mimeType || type || 'audio/mp4' });
         rec = null;
         btn.classList.remove('rec');
-        if (dur < 500 || blob.size < 1500) { hint.textContent = t.tooShort; return; }
+        if (dur < 500 || blob.size < 1500) { if (hint) hint.textContent = t.tooShort; return; }
         onAudio(blob);
       };
       rec.start();
       t0 = Date.now();
       btn.classList.add('rec');
       btn.classList.remove('nudge');
-      hint.textContent = t.release;
+      if (hint) hint.textContent = t.release;
       tap();
-      timer = setTimeout(stop, 15000);
+      timer = setTimeout(stop, 20000);
     };
     const stop = () => { clearTimeout(timer); if (rec && rec.state === 'recording') rec.stop(); toggled = false; };
     btn.addEventListener('pointerdown', (e) => {
@@ -209,58 +298,108 @@
     btn.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
-  // ---------- экраны ----------
+  // ---------- старт ----------
+  function setSession(data) {
+    S = data;
+    t = L[S.lang] || L.ru;
+    document.documentElement.lang = S.lang;
+  }
+  const spinner = () => { screen++; app.innerHTML = `<div class="card"><div class="spinner"></div></div>`; };
   async function boot() {
     tg?.ready();
     tg?.expand();
     try { tg?.disableVerticalSwipes?.(); } catch {}
-    try { S = await post('/api/session'); }
+    try { setSession(await post('/api/session')); }
     catch (e) {
       app.innerHTML = `<div class="card"><div class="big">🙈</div><div class="prompt">${esc(e.status === 403 || e.status === 401 ? t.openBot : t.err)}</div></div>`;
       return;
     }
-    t = L[S.lang] || L.ru;
-    document.documentElement.lang = S.lang;
-    S.pos = 0; S.firstTry = 0; S.total = 0; S.retried = new Set(); S.skip = new Set();
-    renderStart();
+    renderHome();
+  }
+  async function reloadSession() {
+    spinner();
+    try { setSession(await post('/api/session')); } catch { app.innerHTML = `<div class="card"><div class="prompt">${t.err}</div></div>`; return false; }
+    return true;
   }
 
-  function renderStart() {
-    if (!S.tasks.length) {
-      app.innerHTML = `<div class="card"><div class="big">🎉</div><div class="prompt">${t.allDone}</div><div class="stat">${t.streak(S.streak)}</div></div>
-        <div class="bottom"><button class="start" id="close">${t.close}</button></div>`;
-      $('#close').onclick = () => tg?.close();
-      return;
-    }
-    app.innerHTML = `<div class="card">
-        <div class="big">🇮🇱</div>
-        <div class="stat">${t.streak(S.streak)}</div>
-        <div class="note">${t.learned(S.learned, S.phrases)}</div>
-      </div>
-      <div class="bottom"><button class="start" id="go">${t.start}</button></div>`;
-    $('#go').onclick = async () => {
-      unlockAudio();
-      // Первый звук запускаем прямо в нажатии — так iPhone разрешает дальше играть звук без нажатий.
-      const first = S.tasks[0];
-      const v = first.step === 'intro' ? 'he' : 'q';
-      if (!(muted && v === 'q')) { player.src = audioUrl(first.id, v); player.play().catch(() => {}); S.prePlayed = true; }
-      const ok = await ensureMic();
-      if (!ok) S.textOnly = true;
-      showTask();
+  function renderHome() {
+    screen++;
+    stopAudio();
+    try { tg?.BackButton?.hide(); } catch {}
+    const has = S.tasks.length > 0;
+    app.innerHTML = `<div class="home">
+        <button class="pair" id="pair">${t.pairLine(S.learn, S.from)}</button>
+        <div class="center stat">${t.streak(S.streak)}</div>
+        <div class="center note">${has ? t.learned(S.learned, S.phrases) : t.allDone}</div>
+        <button class="mode primary" id="mTrain" ${has ? '' : 'disabled'}><span class="ic">🎤</span><div><b>${t.mTrain}</b><span>${t.mTrainD}</span></div></button>
+        <button class="mode" id="mAudio" ${has ? '' : 'disabled'}><span class="ic">🎧</span><div><b>${t.mAudio}</b><span>${t.mAudioD}</span></div></button>
+        <button class="mode" id="mTalk" ${S.ai ? '' : 'disabled'}><span class="ic">💬</span><div><b>${t.mTalk}</b><span>${S.ai ? t.mTalkD : t.tNoAi}</span></div></button>
+      </div>`;
+    $('#pair').onclick = () => { tap(); renderPair(); };
+    $('#mTrain').onclick = startTraining;
+    $('#mAudio').onclick = () => { tap(); renderAudioIntro(); };
+    $('#mTalk').onclick = () => { tap(); renderScenes(); };
+  }
+  function backTo(fn) {
+    try { tg?.BackButton?.show(); tg?.BackButton?.offClick?.(backTo.h); backTo.h = () => { stopAudio(); fn(); }; tg?.BackButton?.onClick(backTo.h); } catch {}
+  }
+
+  // ---------- пара языков ----------
+  function renderPair() {
+    screen++;
+    backTo(renderHome);
+    let learn = S.learn, from = S.from;
+    const draw = () => {
+      if (from === learn) from = LANGS.find((x) => x !== learn);
+      app.innerHTML = `<div class="home">
+          <div class="h2">${t.learnQ}</div>
+          <div class="row">${LANGS.map((l) => `<button class="chip ${l === learn ? 'primary' : ''}" data-l="${l}">${FLAG[l]} ${t.lang0(l)}</button>`).join('')}</div>
+          <div class="h2">${t.fromQ}</div>
+          <div class="row">${LANGS.filter((l) => l !== learn).map((l) => `<button class="chip ${l === from ? 'primary' : ''}" data-f="${l}">${FLAG[l]} ${t.lang0(l)}</button>`).join('')}</div>
+          <div class="center note">${t.pairNote}</div>
+        </div>
+        <div class="bottom"><button class="start" id="save">${t.save}</button></div>`;
+      app.querySelectorAll('[data-l]').forEach((b) => (b.onclick = () => { tap(); learn = b.dataset.l; draw(); }));
+      app.querySelectorAll('[data-f]').forEach((b) => (b.onclick = () => { tap(); from = b.dataset.f; draw(); }));
+      $('#save').onclick = async () => {
+        if (learn === S.learn && from === S.from) return renderHome();
+        spinner();
+        try { setSession(await post('/api/settings', { learn, from })); } catch { app.innerHTML = `<div class="card"><div class="prompt">${t.err}</div></div>`; return; }
+        haptic('success');
+        renderHome();
+      };
     };
+    draw();
   }
 
+  // ================= 🎤 ТРЕНИРОВКА =================
+  function resetLesson() { S.pos = 0; S.firstTry = 0; S.total = 0; S.retried = new Set(); S.skip = new Set(); }
+  async function startTraining() {
+    unlockAudio();
+    resetLesson();
+    backTo(renderHome);
+    // Первый звук запускаем прямо в нажатии — так iPhone разрешает дальше играть звук без нажатий.
+    const first = S.tasks[0];
+    const k = first.step === 'intro' ? 'a' : 'q';
+    if (!(muted && k === 'q')) { player.src = audioUrl(first.id, k); player.play().catch(() => {}); S.prePlayed = true; }
+    else silentUnlock();
+    const ok = await ensureMic();
+    if (!ok) S.textOnly = true;
+    showTask();
+  }
+
+  const dirAttr = 'dir="auto"';
   function header() {
     const pct = Math.round((S.pos / S.tasks.length) * 100);
     return `<div class="top"><div class="bar"><i style="width:${pct}%"></i></div>
-      <span class="count">${S.pos + 1}/${S.tasks.length}</span>
+      <span class="count">${Math.min(S.pos + 1, S.tasks.length)}/${S.tasks.length}</span>
       <button class="iconbtn" id="mute">${muted ? '🔇' : '🔈'}</button></div>`;
   }
 
   function micBlock(label) {
     if (S.textOnly) {
       return `<div class="bottom"><div class="micHint" id="micHint">${S.limitHit ? t.limit(S.limitHit) : t.noMic}</div>
-        <div class="textrow"><input id="txt" placeholder="${t.typeHere}" autocomplete="off" autocorrect="off" spellcheck="false" dir="rtl"><button class="chip primary" id="send">${t.send}</button></div>
+        <div class="textrow"><input id="txt" placeholder="${t.typeIn(S.learn)}" autocomplete="off" autocorrect="off" spellcheck="false" dir="${S.learn === 'he' ? 'rtl' : 'ltr'}"><button class="chip primary" id="send">${t.send}</button></div>
         <div class="row" id="actions"></div></div>`;
     }
     return `<div class="bottom"><div class="row" id="actions"></div>
@@ -281,18 +420,20 @@
 
   function setActions(btns) {
     const box = $('#actions');
+    if (!box) return;
     box.innerHTML = btns.map((b, i) => `<button class="chip ${b.primary ? 'primary' : ''}" data-i="${i}">${b.label}</button>`).join('');
     box.querySelectorAll('button').forEach((el) => { el.onclick = () => { tap(); btns[+el.dataset.i].on(); }; });
   }
 
   function flash(kind) {
     const c = $('.card');
+    if (!c) return;
     c.classList.remove('flash-ok', 'flash-bad', 'flash-warn');
     void c.offsetWidth;
     c.classList.add(`flash-${kind}`);
   }
 
-  async function sendAnswer(task, ans) {
+  async function sendAnswer(task, ans, repeat) {
     const hint = $('#micHint');
     const btn = $('#mic');
     hint.textContent = t.checking;
@@ -300,7 +441,8 @@
     if (btn) btn.disabled = true;
     const fd = new FormData();
     fd.append('id', task.id);
-    if (ans.audio) fd.append('audio', ans.audio, ans.audio.type.includes('mp4') ? 'a.mp4' : 'a.webm');
+    if (repeat) fd.append('repeat', repeat);
+    if (ans.audio) fd.append('audio', ans.audio, fileName(ans.audio));
     else fd.append('text', ans.text);
     try {
       return await post('/api/check', fd, true);
@@ -331,71 +473,83 @@
     if (g === 'known') S.skip.add(task.id);
     S.pos++;
     while (S.pos < S.tasks.length && S.tasks[S.pos].step === 'ask' && S.skip.has(S.tasks[S.pos].id)) S.pos++;
-    if (S.pos >= S.tasks.length) return finish();
+    if (S.pos >= S.tasks.length) return finish('train');
     showTask();
   }
 
+  function promptHtml(task) {
+    return `<div class="prompt" ${dirAttr}>${esc(task.q)}</div>${task.src ? `<div class="src" dir="rtl">${esc(task.src)}</div>` : ''}`;
+  }
+
   function showTask(keep) {
+    screen++;
     const task = S.tasks[S.pos];
     if (task.step === 'intro') return showIntro(task);
-    const label = task.phase === 'retry' ? t.again : task.kind === 'situation' ? t.situation : task.kind === 'transform' ? '' : t.howTo;
+    const label = task.phase === 'retry' ? t.again : task.kind === 'situation' ? t.situation : task.kind === 'transform' ? '' : t.howTo(S.learn);
     app.innerHTML = `${header()}
       <div class="card">
         <div class="label">${esc(label)}</div>
-        <div class="prompt">${esc(task.q)}</div>
-        ${task.kind === 'transform' ? `<div class="src">${esc(task.src)}</div>` : ''}
+        ${promptHtml(task)}
         <div id="res"></div>
       </div>
       ${micBlock(t.hold)}`;
     task.stage = 'ask';
     task.hinted = false;
     task.tries = 0;
-    const askActions = () => setActions([
-      { label: t.hint, on: () => { task.hinted = true; const w = task.he.replace(/[.,!?]/g, '').split(/\s+/); $('#res').innerHTML = `<div class="he small">${esc(w.slice(0, Math.max(1, Math.floor(w.length / 3))).join(' '))} …</div>`; } },
+    task.repeatTarget = task.a;
+    task.fixIsRef = true;
+    const playTarget = () => (task.fixIsRef ? play(task, 'a') : playText(task.repeatTarget));
+    setActions([
+      { label: t.hint, on: () => { task.hinted = true; const w = task.a.replace(/[.,!?]/g, '').split(/\s+/); $('#res').innerHTML = `<div class="tgt small" ${dirAttr}>${esc(w.slice(0, Math.max(1, Math.floor(w.length / 3))).join(' '))} …</div>`; } },
       { label: t.dunno, on: () => wrong(null) },
     ]);
-    askActions();
 
     const wrong = (r) => {
       task.stage = 'repeat';
-      task.grade = r && r.score >= 0.6 ? 'hard' : 'again';
+      const minor = r && r.verdict === 'minor';
+      task.grade = minor ? 'hard' : 'again';
+      task.repeatTarget = r ? r.target : task.a;
+      task.fixIsRef = r ? r.isRef !== false : true;
       haptic('error'); ding(false);
-      flash(r && r.score >= 0.6 ? 'warn' : 'bad');
-      const verdict = !r ? '' : r.score >= 0.6 ? `<div class="verdict warn">🟡 ${t.almost}</div>` : `<div class="verdict bad">❌ ${t.wrong}</div>`;
+      flash(minor ? 'warn' : 'bad');
+      const verdict = !r ? '' : minor ? `<div class="verdict warn">🟡 ${t.almost}</div>` : `<div class="verdict bad">❌ ${t.wrong}</div>`;
+      const note = (r && r.why) || task.note;
       $('#res').innerHTML = `${verdict}
-        ${r ? `<div class="heard">${t.you}: ${r.diff.answer || esc(r.heard)}</div>` : ''}
-        <div class="he">${r ? r.diff.target : esc(task.he)}</div>
-        ${task.note ? `<div class="note">${esc(task.note)}</div>` : ''}
-        <div class="row"><button class="chip" id="p1">🔊</button><button class="chip" id="p2">🐢</button></div>`;
-      $('#p1').onclick = () => play(task.id, 'he');
-      $('#p2').onclick = () => play(task.id, 'slow');
+        ${r ? `<div class="heard">${t.you}: <bdi>${r.diff.answer || esc(r.heard)}</bdi></div>` : ''}
+        <div class="tgt" ${dirAttr}>${r ? r.diff.target : esc(task.a)}</div>
+        ${note ? `<div class="note">${esc(note)}</div>` : ''}
+        <div class="row"><button class="chip" id="p1">🔊</button>${task.fixIsRef ? '<button class="chip" id="p2">🐢</button>' : ''}</div>`;
+      $('#p1').onclick = playTarget;
+      if ($('#p2')) $('#p2').onclick = () => play(task, 'a', true);
       const acts = [{ label: t.skip, on: () => leave(task, task.grade) }];
       if (r) acts.unshift({ label: t.accept, on: () => { task.grade = 'good'; flash('ok'); haptic('success'); leave(task, 'good'); } });
       setActions(acts);
       $('#micHint').textContent = S.textOnly ? t.repeatNow : t.holdRepeat;
-      play(task.id, 'he').then(() => { $('#mic')?.classList.add('nudge'); });
+      playTarget().then(() => { $('#mic')?.classList.add('nudge'); });
     };
 
     const onAnswer = async (ans) => {
-      const r = await sendAnswer(task, ans);
+      const r = await sendAnswer(task, ans, task.stage === 'repeat' ? task.repeatTarget : '');
       if (!r || task.left) return;
       if (r.empty) { $('#micHint').textContent = t.notHeard; return; }
-      if (r.notHebrew) { $('#micHint').textContent = t.notHebrew; return; }
+      if (r.wrongLang) { $('#micHint').textContent = t.sayIn(S.learn); return; }
       if (task.stage === 'ask') {
-        if (r.score >= 0.85) {
+        if (r.verdict === 'correct') {
           haptic('success'); ding(true); flash('ok');
-          $('#res').innerHTML = `<div class="verdict ok">✅ ${t.ok}</div><div class="he">${esc(r.target)}</div>`;
+          $('#res').innerHTML = r.alt
+            ? `<div class="verdict ok">✅ ${t.ok}</div><div class="tgt" ${dirAttr}>${esc(r.heard)}</div><div class="note">${t.altOk}</div><div class="tgt small" ${dirAttr}>${esc(task.a)}</div>`
+            : `<div class="verdict ok">✅ ${t.ok}</div><div class="tgt" ${dirAttr}>${esc(r.target)}</div>`;
           setActions([]);
           $('#micHint').textContent = '';
           const g = task.hinted ? 'hard' : 'good';
           const go = () => leave(task, g);
           $('.card').onclick = go;
-          await play(task.id, 'he');
-          setTimeout(go, 300);
+          await play(task, 'a');
+          setTimeout(go, r.alt ? 900 : 300);
         } else wrong(r);
       } else {
         // повтор после ошибки
-        if (r.score >= 0.8) {
+        if (r.verdict === 'correct') {
           haptic('success'); ding(true); flash('ok');
           $('#micHint').textContent = `✓ ${t.great}`;
           setTimeout(() => leave(task, task.grade), 700);
@@ -404,81 +558,467 @@
           haptic('warning');
           if (task.tries >= 2) { $('#micHint').textContent = t.willReturn; setTimeout(() => leave(task, task.grade), 1200); return; }
           const h = $('#res .heard');
-          if (h) h.innerHTML = `${t.you}: ${r.diff.answer || esc(r.heard)}`;
+          if (h) h.innerHTML = `${t.you}: <bdi>${r.diff.answer || esc(r.heard)}</bdi>`;
           $('#micHint').textContent = S.textOnly ? t.repeatNow : t.holdRepeat;
-          play(task.id, 'he');
+          playTarget();
         }
       }
     };
     bindCommon(onAnswer);
     if (S.prePlayed) S.prePlayed = false;
-    else if (!keep) play(task.id, 'q');
+    else if (!keep) play(task, 'q');
   }
 
   function showIntro(task) {
     app.innerHTML = `${header()}
       <div class="card">
         <div class="label">${t.newPhrase}</div>
-        <div class="prompt">${esc(task.kind === 'transform' ? `${task.q}: ${task.src}` : task.q)}</div>
-        <div class="he">${esc(task.he)}</div>
+        ${promptHtml(task)}
+        <div class="tgt" ${dirAttr}>${esc(task.a)}</div>
         ${task.note ? `<div class="note">${esc(task.note)}</div>` : ''}
         <div class="row"><button class="chip" id="p1">🔊</button><button class="chip" id="p2">🐢</button></div>
         <div id="res"></div>
       </div>
       ${micBlock(t.holdRepeat)}`;
     task.tries = 0;
-    $('#p1').onclick = () => play(task.id, 'he');
-    $('#p2').onclick = () => play(task.id, 'slow');
+    $('#p1').onclick = () => play(task, 'a');
+    $('#p2').onclick = () => play(task, 'a', true);
     setActions([
       { label: t.known, on: () => leave(task, 'known') },
       { label: t.next, primary: true, on: () => leave(task, 'seen') },
     ]);
     bindCommon(async (ans) => {
-      const r = await sendAnswer(task, ans);
+      const r = await sendAnswer(task, ans, task.a);
       if (!r || task.left) return;
       if (r.empty) { $('#micHint').textContent = t.notHeard; return; }
-      if (r.notHebrew) { $('#micHint').textContent = t.notHebrew; return; }
-      if (r.score >= 0.8) {
+      if (r.wrongLang) { $('#micHint').textContent = t.sayIn(S.learn); return; }
+      if (r.verdict === 'correct') {
         haptic('success'); ding(true); flash('ok');
         $('#micHint').textContent = `✓ ${t.great}`;
         setTimeout(() => leave(task, 'seen'), 700);
       } else {
         task.tries++;
         haptic('warning');
-        $('#res').innerHTML = `<div class="heard">${t.you}: ${r.diff.answer || esc(r.heard)}</div>`;
+        $('#res').innerHTML = `<div class="heard">${t.you}: <bdi>${r.diff.answer || esc(r.heard)}</bdi></div>`;
         if (task.tries >= 2) { $('#micHint').textContent = t.willReturn; setTimeout(() => leave(task, 'seen'), 1200); return; }
-        play(task.id, 'he');
+        play(task, 'a');
       }
     });
     if (S.prePlayed) S.prePlayed = false;
-    else play(task.id, 'he');
+    else play(task, 'a');
   }
 
-  async function finish() {
-    app.innerHTML = `<div class="card"><div class="spinner"></div></div>`;
+  async function finish(kind) {
+    spinner();
     let res = {};
-    try { res = await post('/api/done'); } catch {}
+    try { res = await post('/api/done', { kind }); } catch {}
     haptic('success');
+    const total = S.total, first = S.firstTry;
     app.innerHTML = `<div class="card">
         <div class="big">🎉</div>
         <div class="prompt">${t.done}</div>
-        ${S.total ? `<div class="stat">${t.firstTry(S.firstTry, S.total)}</div>` : ''}
+        ${total && kind === 'train' ? `<div class="stat">${t.firstTry(first, total)}</div>` : ''}
         <div class="stat">${t.streak(res.streak ?? S.streak)}</div>
         ${res.phrases ? `<div class="note">${t.learned(res.learned, res.phrases)}</div>` : ''}
       </div>
       <div class="bottom">
         <button class="start" id="more">${t.more}</button>
-        <button class="chip" id="close">${t.close}</button>
+        <button class="chip" id="home">${t.home}</button>
       </div>`;
     $('#more').onclick = async () => {
-      app.innerHTML = `<div class="card"><div class="spinner"></div></div>`;
       const keepText = S.textOnly, keepLimit = S.limitHit;
-      try { S = await post('/api/session'); } catch { app.innerHTML = `<div class="card"><div class="prompt">${t.err}</div></div>`; return; }
-      S.pos = 0; S.firstTry = 0; S.total = 0; S.retried = new Set(); S.skip = new Set(); S.textOnly = keepText; S.limitHit = keepLimit;
-      if (!S.tasks.length) return renderStart();
+      if (!(await reloadSession())) return;
+      S.textOnly = keepText; S.limitHit = keepLimit;
+      if (!S.tasks.length) return renderHome();
+      if (kind === 'audio') return renderAudioIntro();
+      resetLesson();
       showTask();
     };
-    $('#close').onclick = () => tg?.close();
+    $('#home').onclick = async () => { if (await reloadSession()) renderHome(); };
+  }
+
+  // ================= 🎧 АУДИОУРОК =================
+  // Фраза на языке заданий → пауза, чтобы сказать вслух → правильный ответ → пауза, чтобы повторить.
+
+  // Разбор mp3 на кадры — чтобы знать длительность и склеить урок в один файл.
+  function mp3Parse(buf) {
+    const b = new Uint8Array(buf);
+    let i = 0;
+    if (b[0] === 0x49 && b[1] === 0x44 && b[2] === 0x33) i = 10 + ((b[6] & 0x7f) << 21 | (b[7] & 0x7f) << 14 | (b[8] & 0x7f) << 7 | (b[9] & 0x7f));
+    const frames = [];
+    let info = null;
+    while (i + 4 <= b.length) {
+      if (b[i] !== 0xff || (b[i + 1] & 0xe0) !== 0xe0) { i++; continue; }
+      const ver = (b[i + 1] >> 3) & 3, layer = (b[i + 1] >> 1) & 3, brI = b[i + 2] >> 4, srI = (b[i + 2] >> 2) & 3, pad = (b[i + 2] >> 1) & 1;
+      if (ver === 1 || layer !== 1 || brI === 0 || brI === 15 || srI === 3) { i++; continue; }
+      const v1 = ver === 3;
+      const br = (v1 ? [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320] : [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160])[brI] * 1000;
+      const sr = [[11025, 12000, 8000], null, [22050, 24000, 16000], [44100, 48000, 32000]][ver][srI];
+      const spf = v1 ? 1152 : 576;
+      const len = Math.floor((spf / 8) * br / sr) + pad;
+      if (len < 24 || i + len > b.length) break;
+      const f = b.subarray(i, i + len);
+      const head = String.fromCharCode(...f.subarray(0, Math.min(len, 48)));
+      if (!/Xing|Info|VBRI/.test(head)) {
+        frames.push(f);
+        if (!info) info = { header: f.slice(0, 4), sr, spf, br };
+      }
+      i += len;
+    }
+    return { frames, info, dur: info ? (frames.length * info.spf) / info.sr : 0 };
+  }
+  const clips = new Map();
+  function clip(task, k, slow) {
+    const url = audioUrl(task.id, k, slow);
+    if (!clips.has(url)) {
+      clips.set(url, fetch(url).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(r.status))))
+        .then((buf) => ({ url, ...mp3Parse(buf) }))
+        .catch((e) => { clips.delete(url); throw e; }));
+    }
+    return clips.get(url);
+  }
+  // Сценарий фразы: что играть и сколько ждать.
+  const answerGap = (d) => Math.min(12, Math.max(3.5, d * 1.6 + 2));
+  const repeatGap = (d) => Math.min(9, Math.max(2.5, d * 1.2 + 1.2));
+  function scriptFor(task, qd, ad) {
+    if (task.step === 'intro') return [['q'], ['gap', 0.6], ['a'], ['gap', repeatGap(ad), 'repeat'], ['a'], ['gap', repeatGap(ad), 'repeat']];
+    return [['q'], ['gap', answerGap(ad), 'answer'], ['a'], ['gap', repeatGap(ad), 'repeat']];
+  }
+
+  function renderAudioIntro() {
+    screen++;
+    backTo(renderHome);
+    stopAudio();
+    app.innerHTML = `<div class="card">
+        <div class="big">🎧</div>
+        <div class="prompt">${t.aTitle}</div>
+        <div class="note">${t.aIntro}</div>
+        <div class="note">${t.pairLine(S.learn, S.from).replace(' ✎', '')}</div>
+        <div class="note" id="aStatus"></div>
+      </div>
+      <div class="bottom">
+        <button class="start" id="aHere">${t.aHere}</button>
+        <button class="chip" id="aSend">${t.aSend}</button>
+        <div class="micHint">${t.aSendD}</div>
+      </div>`;
+    $('#aHere').onclick = startAudioHere;
+    $('#aSend').onclick = sendAudioFile;
+    S.tasks.slice(0, 2).forEach((task) => { clip(task, 'q').catch(() => {}); clip(task, 'a').catch(() => {}); });
+  }
+
+  async function startAudioHere() {
+    unlockAudio();
+    resetLesson();
+    const first = S.tasks[0];
+    const A = { paused: false, skip: false, my: ++screen, firstUrl: audioUrl(first.id, 'q') };
+    player.src = A.firstUrl; // первый звук — прямо в нажатии
+    player.play().catch(() => {});
+    S.audio = A;
+    const alive = () => A.my === screen;
+    const wait = async (sec, onTick) => {
+      let left = sec * 1000;
+      while (left > 0 && alive() && !A.skip) {
+        await new Promise((r) => setTimeout(r, 100));
+        if (!A.paused) { left -= 100; onTick?.(1 - left / (sec * 1000)); }
+      }
+    };
+    const playClip = async (c) => {
+      if (!alive() || A.skip) return;
+      while (A.paused && alive()) await new Promise((r) => setTimeout(r, 150));
+      if (c.url === A.firstUrl) { A.firstUrl = null; if (player.ended) return; } // уже прозвучал, пока грузился урок
+      await playUrl(c.url, (c.dur + 4) * 1000);
+    };
+
+    while (alive() && S.pos < S.tasks.length) {
+      const task = S.tasks[S.pos];
+      A.skip = false;
+      task.missed = false;
+      drawAudio(task, 'listen');
+      let q, a;
+      try { [q, a] = await Promise.all([clip(task, 'q'), clip(task, 'a')]); }
+      catch { $('#aPhase') && ($('#aPhase').textContent = t.err); await wait(2); S.pos++; continue; }
+      const next = S.tasks[S.pos + 1];
+      if (next) { clip(next, 'q').catch(() => {}); clip(next, 'a').catch(() => {}); }
+      for (const [kind, sec, why] of scriptFor(task, q.dur, a.dur)) {
+        if (!alive() || A.skip) break;
+        if (kind === 'q') { drawAudio(task, 'listen'); await playClip(q); }
+        else if (kind === 'a') { drawAudio(task, 'reveal'); await playClip(a); }
+        else {
+          if (why) drawAudio(task, why);
+          await wait(sec, (p) => { const b = $('#aTimer i'); if (b && why) b.style.width = `${Math.round(p * 100)}%`; });
+        }
+      }
+      if (!alive()) return;
+      if (task.step === 'intro') post('/api/grade', { id: task.id, g: 'seen' }).catch(() => {});
+      else if (!A.skip || task.missed) {
+        const g = task.missed ? 'again' : 'good';
+        const counted = task.phase !== 'retry';
+        if (counted) { S.total++; if (g === 'good') S.firstTry++; }
+        post('/api/grade', { id: task.id, g, counted }).catch(() => {});
+        if (task.missed && !S.retried.has(task.id)) { S.retried.add(task.id); S.tasks.push({ ...task, phase: 'retry' }); }
+      }
+      S.pos++;
+      await wait(0.8);
+    }
+    if (alive()) finish('audio');
+  }
+
+  function drawAudio(task, phase) {
+    const A = S.audio;
+    const pct = Math.round((S.pos / S.tasks.length) * 100);
+    const showA = phase !== 'listen' && phase !== 'answer' || task.step === 'intro';
+    const phaseText = { listen: t.aListen, answer: t.aYourTurn, repeat: t.aRepeat, reveal: '' }[phase] || '';
+    if (!$('#aCard') || $('#aCard').dataset.pos !== String(S.pos)) {
+      app.innerHTML = `<div class="top"><div class="bar"><i style="width:${pct}%"></i></div><span class="count">${Math.min(S.pos + 1, S.tasks.length)}/${S.tasks.length}</span></div>
+        <div class="card" id="aCard" data-pos="${S.pos}">
+          <div class="label">${task.step === 'intro' ? t.newPhrase : task.phase === 'retry' ? t.again : ''}</div>
+          ${promptHtml(task)}
+          <div class="tgt" id="aTgt" ${dirAttr}></div>
+          <div class="note" id="aNote"></div>
+          <div class="verdict" id="aPhase"></div>
+          <div class="timer" id="aTimer"><i></i></div>
+        </div>
+        <div class="bottom">
+          <div class="row"><button class="chip" id="aMiss"></button></div>
+          <div class="talkbar"><button class="ctl sec" id="aHome">🏠</button><button class="ctl" id="aPause">⏸</button><button class="ctl sec" id="aSkip">⏭</button></div>
+        </div>`;
+      $('#aPause').onclick = () => {
+        tap();
+        A.paused = !A.paused;
+        $('#aPause').textContent = A.paused ? '▶️' : '⏸';
+        if (A.paused) player.pause(); else if (playing) player.play().catch(() => {});
+      };
+      $('#aSkip').onclick = () => { tap(); A.skip = true; A.paused = false; stopAudio(); };
+      $('#aHome').onclick = () => { tap(); stopAudio(); reloadSession().then((ok) => ok && renderHome()); };
+      $('#aMiss').onclick = () => { tap(); task.missed = true; $('#aMiss').textContent = t.aMissedOn; $('#aMiss').disabled = true; };
+    }
+    $('#aTgt').textContent = showA ? task.a : '';
+    $('#aNote').textContent = showA ? task.note || '' : '';
+    $('#aPhase').textContent = phaseText;
+    $('#aTimer').hidden = !(phase === 'answer' || phase === 'repeat');
+    if (phase === 'answer' || phase === 'repeat') $('#aTimer i').style.width = '0%';
+    const miss = $('#aMiss');
+    miss.hidden = task.step === 'intro';
+    if (!task.missed) { miss.textContent = t.aMissed; miss.disabled = false; }
+  }
+
+  // Весь урок одним mp3: склеиваем озвучку фраз и тишину, отправляем в чат с ботом.
+  async function sendAudioFile() {
+    tap();
+    const btn = $('#aSend'), status = $('#aStatus');
+    btn.disabled = true; $('#aHere').disabled = true;
+    const tasks = S.tasks;
+    try {
+      let doneN = 0;
+      const need = tasks.flatMap((task) => [[task, 'q'], [task, 'a']]);
+      status.textContent = t.aBuilding(0, need.length);
+      const got = new Map();
+      // по 4 загрузки одновременно
+      let idx = 0;
+      await Promise.all(Array.from({ length: 4 }, async () => {
+        while (idx < need.length) {
+          const [task, k] = need[idx++];
+          got.set(`${task.id}:${task.step}:${k}`, await clip(task, k));
+          doneN++;
+          status.textContent = t.aBuilding(doneN, need.length);
+        }
+      }));
+      let ref = null;
+      const parts = [];
+      let frames = 0;
+      const silence = (sec) => {
+        if (!ref) return;
+        const h = ref.header.slice();
+        h[1] |= 1; h[2] &= ~2; // без CRC и без доп. байта
+        const len = Math.floor((ref.spf / 8) * ref.br / ref.sr);
+        const f = new Uint8Array(len);
+        f.set(h);
+        const n = Math.round((sec * ref.sr) / ref.spf);
+        for (let k = 0; k < n; k++) parts.push(f);
+        frames += n;
+      };
+      const add = (c) => { if (!ref && c.info) ref = c.info; for (const f of c.frames) parts.push(f); frames += c.frames.length; };
+      const firstClip = got.get(`${tasks[0].id}:${tasks[0].step}:q`);
+      ref = firstClip.info;
+      silence(0.5);
+      for (const task of tasks) {
+        const q = got.get(`${task.id}:${task.step}:q`), a = got.get(`${task.id}:${task.step}:a`);
+        for (const [kind, sec] of scriptFor(task, q.dur, a.dur)) {
+          if (kind === 'q') add(q);
+          else if (kind === 'a') add(a);
+          else silence(sec);
+        }
+        silence(1.2);
+      }
+      const size = parts.reduce((s, p) => s + p.length, 0);
+      const out = new Uint8Array(size);
+      let o = 0;
+      for (const p of parts) { out.set(p, o); o += p.length; }
+      const dur = Math.round((frames * ref.spf) / ref.sr);
+      const lines = [...new Map(tasks.map((x) => [x.id, x])).values()].map((x, i) => `${i + 1}. ${x.q}${x.src ? ` ${x.src}` : ''} — ${x.a}`);
+      let caption = `🎧 ${t.aCaption} (${FLAG[S.from]}→${FLAG[S.learn]}):\n${lines.join('\n')}`;
+      if (caption.length > 900) caption = caption.slice(0, 897) + '…';
+      const title = `${t.aTitle.replace('🎧 ', '')} · ${new Date().toLocaleDateString(S.lang === 'en' ? 'en-GB' : 'ru-RU', { day: 'numeric', month: 'short' })}`;
+      const qs = new URLSearchParams({ title, dur: String(dur), caption });
+      const r = await fetch(`${API}/api/sendaudio?${qs}`, { method: 'POST', headers: { 'X-Init-Data': initData, 'content-type': 'audio/mpeg' }, body: out });
+      if (!r.ok) throw new Error(r.status);
+      // Новые фразы показаны — дальше они придут на проверку в тренировке.
+      for (const task of tasks) if (task.step === 'intro') post('/api/grade', { id: task.id, g: 'seen' }).catch(() => {});
+      haptic('success');
+      status.textContent = t.aSent;
+      btn.hidden = true;
+      $('#aHere').disabled = false;
+    } catch (e) {
+      status.textContent = t.err;
+      btn.disabled = false; $('#aHere').disabled = false;
+    }
+  }
+
+  // ================= 💬 РАЗГОВОР =================
+  function renderScenes() {
+    screen++;
+    backTo(renderHome);
+    app.innerHTML = `<div class="home">
+        <div class="h2">${t.tTitle}</div>
+        <div class="center note">${t.tPick} · ${FLAG[S.learn]} ${t.lang0(S.learn)}</div>
+        <div class="scenes">${S.scenes.map((s) => `<button class="scene" data-s="${s.id}"><span class="e">${s.e}</span>${esc(s.title)}</button>`).join('')}</div>
+      </div>`;
+    app.querySelectorAll('[data-s]').forEach((b) => (b.onclick = () => startTalk(b.dataset.s)));
+  }
+
+  async function startTalk(scene) {
+    tap();
+    unlockAudio();
+    silentUnlock();
+    const C = { scene, history: [], fixes: [], hint: null, my: ++screen, busy: false, ended: false };
+    S.talk = C;
+    const sc = S.scenes.find((x) => x.id === scene);
+    backTo(renderScenes);
+    const ok = await ensureMic();
+    if (!ok) S.textOnly = true;
+    app.innerHTML = `<div class="top"><span class="label">${sc.e} ${esc(sc.title)}</span><span style="flex:1"></span><button class="chip" id="tEnd">${t.tEnd}</button></div>
+      <div class="log" id="log"></div>
+      <div class="bottom">
+        <div class="hintbox" id="hintbox" hidden></div>
+        <div id="tInput"></div>
+        <div class="micHint" id="micHint"></div>
+      </div>`;
+    $('#tEnd').onclick = () => endTalk(C);
+    drawTalkInput(C);
+    await talkRequest(C, { start: true });
+  }
+
+  function drawTalkInput(C) {
+    const box = $('#tInput');
+    if (S.textOnly) {
+      box.innerHTML = `<div class="textrow" style="width:min(520px,calc(100vw - 32px))"><input id="txt" placeholder="${t.typeIn(S.learn)}" autocomplete="off" autocorrect="off" spellcheck="false" dir="${S.learn === 'he' ? 'rtl' : 'ltr'}"><button class="chip primary" id="send">${t.send}</button></div>
+        <div class="row" style="margin-top:8px"><button class="chip" id="tHint">${t.tHint}</button>${micOk ? `<button class="chip" id="tMicMode">${t.micBtn}</button>` : ''}</div>`;
+      const send = () => { const v = $('#txt').value.trim(); if (v && !C.busy) { $('#txt').value = ''; talkSay(C, { text: v }); } };
+      $('#send').onclick = send;
+      $('#txt').onkeydown = (e) => { if (e.key === 'Enter') send(); };
+      if ($('#tMicMode')) $('#tMicMode').onclick = () => { S.textOnly = false; drawTalkInput(C); };
+    } else {
+      box.innerHTML = `<div class="talkbar"><button class="ctl sec" id="tHint">💡</button><button class="mic sm" id="mic">🎤</button><button class="ctl sec" id="tKb">${t.keyboard}</button></div>`;
+      bindMic($('#mic'), (blob) => { if (!C.busy) talkSay(C, { audio: blob }); });
+      $('#tKb').onclick = () => { S.textOnly = true; S.limitHit = 0; drawTalkInput(C); };
+    }
+    $('#tHint').onclick = () => {
+      tap();
+      const hb = $('#hintbox');
+      if (!C.hint?.hint) return;
+      hb.hidden = !hb.hidden;
+      hb.innerHTML = `<div ${dirAttr}><b>${esc(C.hint.hint)}</b> <button class="chip" id="hintPlay" style="padding:2px 8px">🔊</button></div><div class="note">${esc(C.hint.hintTr)}</div>`;
+      $('#hintPlay').onclick = () => playText(C.hint.hint);
+    };
+  }
+
+  function addMsg(html, cls) {
+    const log = $('#log');
+    if (!log) return null;
+    const el = document.createElement('div');
+    el.className = cls;
+    el.innerHTML = html;
+    log.appendChild(el);
+    log.scrollTop = log.scrollHeight;
+    return el;
+  }
+
+  function talkSay(C, ans) {
+    const me = addMsg(`<span ${dirAttr}>${ans.text ? esc(ans.text) : t.tThinking}</span>`, 'msg me');
+    return talkRequest(C, ans, me);
+  }
+
+  async function talkRequest(C, ans, meEl) {
+    C.busy = true;
+    const mic = $('#mic');
+    if (mic) { mic.disabled = true; mic.classList.add('busy'); }
+    const hb = $('#hintbox');
+    if (hb) hb.hidden = true;
+    const wait = addMsg(t.tThinking, 'msg ai');
+    let r;
+    try {
+      if (ans.start) r = await post('/api/talk', { scene: C.scene, start: true });
+      else {
+        const fd = new FormData();
+        fd.append('meta', JSON.stringify({ scene: C.scene, history: C.history }));
+        if (ans.audio) fd.append('audio', ans.audio, fileName(ans.audio));
+        else fd.append('text', ans.text);
+        r = await post('/api/talk', fd, true);
+      }
+    } catch (e) {
+      wait?.remove();
+      if (e.status === 429) { S.textOnly = true; S.limitHit = e.data?.limit || 20; $('#micHint').textContent = t.limit(S.limitHit); meEl?.remove(); drawTalkInput(C); }
+      else { $('#micHint').textContent = t.err; if (ans.audio) meEl?.remove(); }
+      C.busy = false;
+      if (mic) { mic.disabled = false; mic.classList.remove('busy'); }
+      return;
+    }
+    wait?.remove();
+    C.busy = false;
+    if (mic) { mic.disabled = false; mic.classList.remove('busy'); }
+    if (C.my !== screen) return;
+    if (r.empty) { meEl?.remove(); $('#micHint').textContent = t.notHeard; return; }
+    $('#micHint').textContent = '';
+    if (meEl && r.heard) {
+      meEl.innerHTML = `<span ${dirAttr}>${esc(r.heard)}</span>`;
+      C.history.push({ who: 'me', text: r.heard });
+    }
+    if (r.fix) {
+      C.fixes.push({ said: r.heard, fix: r.fix, why: r.why });
+      const fx = addMsg(`${t.tFix} <b><bdi>${esc(r.fix)}</bdi></b> <button class="chip" style="padding:2px 8px">🔊</button>${r.why ? `<div class="note">${esc(r.why)}</div>` : ''}`, 'fix');
+      fx.querySelector('button').onclick = () => playText(r.fix);
+    }
+    if (r.reply) {
+      C.history.push({ who: 'ai', text: r.reply });
+      const el = addMsg(`<div ${dirAttr}>${esc(r.reply)}</div><div class="tr" hidden>${esc(r.tr)}</div><div class="tools"><button data-a="play">🔊</button><button data-a="slow">🐢</button><button data-a="tr">${t.tTr}</button></div>`, 'msg ai');
+      el.querySelector('[data-a=play]').onclick = () => playText(r.reply);
+      el.querySelector('[data-a=slow]').onclick = () => playText(r.reply, S.learn, true);
+      el.querySelector('[data-a=tr]').onclick = () => { const x = el.querySelector('.tr'); x.hidden = !x.hidden; $('#log').scrollTop = $('#log').scrollHeight; };
+      C.hint = { hint: r.hint, hintTr: r.hintTr };
+      await playText(r.reply);
+      if (C.my === screen && !S.textOnly) $('#mic')?.classList.add('nudge');
+    }
+    if (r.end) { C.ended = true; setTimeout(() => C.my === screen && endTalk(C), 1500); }
+  }
+
+  async function endTalk(C) {
+    stopAudio();
+    const my = ++screen;
+    C.my = -1;
+    if (C.history.some((h) => h.who === 'me')) post('/api/done', { kind: 'talk' }).catch(() => {});
+    haptic('success');
+    try { tg?.BackButton?.hide(); } catch {}
+    app.innerHTML = `<div class="card" style="justify-content:flex-start;overflow-y:auto">
+        <div class="big">💬</div>
+        <div class="prompt">${t.tDone}</div>
+        ${C.fixes.length ? `<div class="label">${t.tFixes}</div>${C.fixes.map((f) => `<div class="note" ${dirAttr}><s>${esc(f.said)}</s></div><div class="stat" ${dirAttr}><b>${esc(f.fix)}</b></div>${f.why ? `<div class="note">${esc(f.why)}</div>` : ''}`).join('<hr style="border:0;border-top:1px solid var(--bg2);width:60%">')}` : `<div class="stat">${t.tNoFixes}</div>`}
+      </div>
+      <div class="bottom">
+        <button class="start" id="tMore">${t.tMore}</button>
+        <button class="chip" id="home">${t.home}</button>
+      </div>`;
+    $('#tMore').onclick = () => my === screen && renderScenes();
+    $('#home').onclick = async () => { if (await reloadSession()) renderHome(); };
   }
 
   boot();

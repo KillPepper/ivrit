@@ -1,17 +1,21 @@
-// API мини-аппа «Тренировка». Прогресс общий с ботом (тот же пользователь u:<id> в D1).
+// API мини-аппа: тренировка, аудиоурок, разговор с ИИ. Прогресс общий с ботом (u:<id> в D1).
 // Пользователь определяется по подписанным Telegram данным (initData) в заголовке X-Init-Data.
-import { BASE_ITEMS, SETS } from '../../app/content.js';
-import { bestMatch, diffWords, hasHebrew } from './match.js';
+import { BASE_ITEMS } from '../../app/content.js';
 import { grade, buildLesson, shuffle, DAY } from './srs.js';
-import { itemText } from './i18n.js';
 import { verifyInitData } from './webapp.js';
+import { similarity, diffWords } from './match.js';
+import { LEARN, pairOf, itemsFor, setsFor, answerOf, promptOf, noteOf, switchPair, validPair } from './langs.js';
+import { checkAnswer, REPEAT_OK } from './check.js';
+import { talkTurn, SCENES } from './ai.js';
 
 const byId = new Map(BASE_ITEMS.map((i) => [i.id, i]));
-const AUDIO_VER = 1;
+const TTS_PER_DAY = 400;
+const SEND_PER_DAY = 10;
 
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+const mp3 = (bytes, cacheable) => new Response(bytes, { headers: { 'content-type': 'audio/mpeg', 'cache-control': cacheable ? 'public, max-age=31536000, immutable' : 'no-store' } });
 
-export function createApi({ store, speech, env, now = () => Date.now(), cache = null }) {
+export function createApi({ store, speech, ai = null, tg = null, env, now = () => Date.now(), cache = null }) {
   const TZ = env.TZ_NAME || 'Asia/Jerusalem';
   const FREE_VOICE = +env.FREE_VOICE_PER_DAY || 20;
   const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' });
@@ -34,63 +38,89 @@ export function createApi({ store, speech, env, now = () => Date.now(), cache = 
     if (!u) return { error: json({ error: 'nouser' }, 403) };
     u.stats ||= { days: {}, tasks: 0, firstTry: 0, lessons: 0 };
     u.srs ||= {};
-    u.usage ||= { day: '', voice: 0 };
+    u.settings ||= {};
+    u.settings.perLesson ||= 4;
+    u.settings.newPerLesson ||= 3;
+    const d = local(now()).day;
+    if (!u.usage || u.usage.day !== d) u.usage = { day: d, voice: 0 };
     const owner = env.OWNER_ID ? String(env.OWNER_ID) : await store.get('owner');
     u._owner = String(u.id) === String(owner);
     return { u };
   }
   const save = (u) => { const { _owner, ...rest } = u; return store.put(`u:${u.id}`, rest); };
   const isPro = (u) => u._owner || u.plan === 'pro' || (u.trialUntil || 0) > now();
-  const lang = (u) => u.lang || u.langGuess || 'ru';
+  const voiceLeft = (u) => (isPro(u) ? null : Math.max(0, FREE_VOICE - u.usage.voice));
+  // Голосовые ответы и реплики разговора считаются в дневной лимит бесплатного тарифа.
+  function spend(u) {
+    if (!isPro(u) && u.usage.voice >= FREE_VOICE) return false;
+    u.usage.voice++;
+    return true;
+  }
+  const learned = (u) => Object.values(u.srs).filter((r) => r.lvl >= 2).length;
 
-  function taskPayload(item, step, phase, l) {
-    const { q, note } = itemText(item, l);
-    return { id: item.id, step, phase, kind: item.kind, q, src: item.src || '', he: item.he, note };
+  function taskPayload(item, step, phase, P) {
+    const { q, src } = promptOf(item, P.from);
+    return { id: item.id, step, phase, kind: item.kind, q, src, a: answerOf(item, P.learn), note: noteOf(item, P.learn, P.ui) };
   }
 
   // Новый урок: повторение → новые фразы (показ) → новые фразы вразброс (вспомнить).
   async function session(u) {
-    const { fresh, reviews } = buildLesson(u, BASE_ITEMS, SETS, now());
-    const l = lang(u);
+    const P = pairOf(u);
+    const items = itemsFor(P.learn, P.from);
+    const sets = setsFor(P.learn, P.from);
+    if (!sets.some((s) => s.id === u.settings.activeSet)) u.settings.activeSet = sets[0]?.id;
+    const { fresh, reviews } = buildLesson(u, items, sets, now());
     const tasks = [
-      ...shuffle(reviews).map((i) => taskPayload(i, 'ask', 'review', l)),
-      ...fresh.map((i) => taskPayload(i, 'intro', 'new', l)),
-      ...shuffle(fresh).map((i) => taskPayload(i, 'ask', 'new', l)),
+      ...shuffle(reviews).map((i) => taskPayload(i, 'ask', 'review', P)),
+      ...fresh.map((i) => taskPayload(i, 'intro', 'new', P)),
+      ...shuffle(fresh).map((i) => taskPayload(i, 'ask', 'new', P)),
     ];
+    u.learn = P.learn;
+    u.from = P.from;
     await save(u);
     return json({
-      lang: l,
+      lang: P.ui,
+      learn: P.learn,
+      from: P.from,
       name: u.name || '',
       streak: streak(u),
       pro: isPro(u),
-      voiceLeft: isPro(u) ? null : Math.max(0, FREE_VOICE - (u.usage.day === local(now()).day ? u.usage.voice : 0)),
-      learned: Object.values(u.srs).filter((r) => r.lvl >= 2).length,
-      phrases: BASE_ITEMS.length,
+      voiceLeft: voiceLeft(u),
+      learned: learned(u),
+      phrases: items.length,
+      ai: !!ai,
+      scenes: Object.entries(SCENES).map(([id, s]) => ({ id, e: s.e, title: P.ui === 'en' ? s.en : s.ru })),
       tasks,
     });
   }
 
-  // Проверка ответа: аудио (распознаём) или текст. Оценку не ставим — её присылает клиент при переходе дальше.
+  async function transcribeForm(u, fd, learn) {
+    const audio = fd.get('audio');
+    if (!audio || typeof audio === 'string') return { text: String(fd.get('text') || '').trim().slice(0, 300) };
+    if (!speech) return { error: json({ error: 'nospeech' }, 503) };
+    if (!spend(u)) return { error: json({ error: 'limit', limit: FREE_VOICE }, 429) };
+    await save(u);
+    const name = /mp4|m4a|aac/.test(audio.type) ? 'voice.mp4' : /webm/.test(audio.type) ? 'voice.webm' : /ogg/.test(audio.type) ? 'voice.ogg' : 'voice.wav';
+    return { text: (await speech.transcribe(audio, name, learn)).trim(), voice: true };
+  }
+
+  // Проверка ответа: аудио (распознаём) или текст. Оценку ставит клиент при переходе дальше.
+  // repeat — повтор после ошибки: сверяем с тем, что надо было повторить, без ИИ.
   async function check(u, req) {
     const fd = await req.formData();
     const item = byId.get(String(fd.get('id')));
     if (!item) return json({ error: 'item' }, 400);
-    let heard = String(fd.get('text') || '').trim();
-    const audio = fd.get('audio');
-    if (audio && typeof audio !== 'string') {
-      if (!speech) return json({ error: 'nospeech' }, 503);
-      const d = local(now()).day;
-      if (u.usage.day !== d) u.usage = { day: d, voice: 0 };
-      if (!isPro(u) && u.usage.voice >= FREE_VOICE) return json({ error: 'limit', limit: FREE_VOICE }, 429);
-      u.usage.voice++;
-      await save(u);
-      const name = /mp4|m4a|aac/.test(audio.type) ? 'voice.mp4' : /webm/.test(audio.type) ? 'voice.webm' : /ogg/.test(audio.type) ? 'voice.ogg' : 'voice.wav';
-      heard = (await speech.transcribe(audio, name)).trim();
+    const P = pairOf(u);
+    const repeatOf = String(fd.get('repeat') || '').slice(0, 300);
+    const t = await transcribeForm(u, fd, P.learn);
+    if (t.error) return t.error;
+    if (!t.text) return json({ heard: '', score: 0, empty: true });
+    const r = await checkAnswer({ item, heard: t.text, pair: P, ai: repeatOf ? null : ai });
+    if (repeatOf && !r.wrongLang) {
+      const sc = Math.max(r.score, similarity(t.text, repeatOf));
+      return json({ ...r, score: sc, verdict: sc >= REPEAT_OK ? 'correct' : r.verdict, target: repeatOf, diff: diffWords(t.text, repeatOf) });
     }
-    if (!heard) return json({ heard: '', score: 0, empty: true });
-    if (!hasHebrew(heard)) return json({ heard, score: 0, notHebrew: true, target: item.he, diff: { answer: '', target: item.he } });
-    const best = bestMatch(heard, item);
-    return json({ heard, score: Math.round(best.score * 1000) / 1000, target: best.target, diff: diffWords(heard, best.target) });
+    return json(r);
   }
 
   // Итог по фразе: g = good | hard | again | seen (новая фраза показана) | known (уже знаю).
@@ -116,34 +146,106 @@ export function createApi({ store, speech, env, now = () => Date.now(), cache = 
     return json({ ok: true });
   }
 
-  async function done(u) {
-    u.stats.lessons++;
+  async function done(u, body) {
+    if (body?.kind === 'talk') {
+      u.stats.talks = (u.stats.talks || 0) + 1;
+      const d = local(now()).day;
+      u.stats.days[d] = (u.stats.days[d] || 0) + 1;
+    } else u.stats.lessons++;
     u.lastActive = now();
     await save(u);
-    return json({ streak: streak(u), learned: Object.values(u.srs).filter((r) => r.lvl >= 2).length, phrases: BASE_ITEMS.length });
+    const P = pairOf(u);
+    return json({ streak: streak(u), learned: learned(u), phrases: itemsFor(P.learn, P.from).length });
   }
 
-  // Озвучка для мини-аппа: mp3, генерируется один раз и хранится в D1; дальше — из кеша.
-  // v = he (иврит) | slow (иврит медленно) | q (задание на языке пользователя, lang=ru|en)
+  async function settings(u, body) {
+    if (!validPair(body.learn, body.from)) return json({ error: 'pair' }, 400);
+    switchPair(u, body.learn, body.from);
+    return session(u);
+  }
+
+  // ---------- разговор ----------
+  async function talk(u, req) {
+    if (!ai) return json({ error: 'noai' }, 503);
+    const P = pairOf(u);
+    const ct = req.headers.get('content-type') || '';
+    let body, heard = '';
+    if (ct.includes('multipart/form-data')) {
+      const fd = await req.formData();
+      try { body = JSON.parse(String(fd.get('meta') || '{}')); } catch { body = {}; }
+      const t = await transcribeForm(u, fd, P.learn);
+      if (t.error) return t.error;
+      heard = t.text;
+      if (!heard) return json({ empty: true });
+      if (!t.voice) {
+        if (!spend(u)) return json({ error: 'limit', limit: FREE_VOICE }, 429);
+        await save(u);
+      }
+    } else {
+      body = await req.json();
+      if (!body.start) return json({ error: 'text' }, 400);
+    }
+    const history = (Array.isArray(body.history) ? body.history : [])
+      .filter((h) => h && (h.who === 'ai' || h.who === 'me'))
+      .map((h) => ({ who: h.who, text: String(h.text || '').slice(0, 300) }))
+      .slice(-16);
+    const r = await talkTurn(ai, { scene: String(body.scene || 'free'), history, learn: P.learn, from: P.from, ui: P.ui, heard, start: !!body.start });
+    u.lastActive = now();
+    await save(u);
+    return json({ heard, ...r, voiceLeft: voiceLeft(u) });
+  }
+
+  // Озвучка любой фразы (реплики разговора, исправления). Не кешируется — тексты каждый раз разные.
+  async function tts(u, body) {
+    if (!speech) return json({ error: 'nospeech' }, 503);
+    const text = String(body.text || '').trim().slice(0, 400);
+    const l = LEARN.includes(body.l) ? body.l : 'he';
+    if (!text) return json({ error: 'text' }, 400);
+    u.usage.tts = (u.usage.tts || 0) + 1;
+    if (u.usage.tts > TTS_PER_DAY) return json({ error: 'limit' }, 429);
+    await save(u);
+    return mp3(await speech.speakMp3(text, body.slow ? `${l}-slow` : l), false);
+  }
+
+  // Аудиоурок одним mp3 — в чат с ботом, чтобы слушать с выключенным экраном, в машине, на прогулке.
+  async function sendAudio(u, req, url) {
+    if (!tg) return json({ error: 'notg' }, 503);
+    u.usage.send = (u.usage.send || 0) + 1;
+    if (u.usage.send > SEND_PER_DAY) return json({ error: 'limit' }, 429);
+    const buf = await req.arrayBuffer();
+    if (buf.byteLength < 1000 || buf.byteLength > 30e6) return json({ error: 'size' }, 400);
+    await save(u);
+    const title = String(url.searchParams.get('title') || 'Tagid Li').slice(0, 60);
+    const caption = String(url.searchParams.get('caption') || '').slice(0, 900);
+    const dur = Math.round(+url.searchParams.get('dur') || 0);
+    await tg.upload('sendAudio', { chat_id: u.id, title, performer: 'Tagid Li', ...(dur ? { duration: dur } : {}), ...(caption ? { caption } : {}) },
+      'audio', new Blob([buf], { type: 'audio/mpeg' }), 'tagidli-lesson.mp3');
+    return json({ ok: true });
+  }
+
+  // Озвучка фраз: mp3, генерируется один раз и хранится в D1; дальше — из кеша.
+  // k = q (задание на языке l) | a (ответ на языке l); s=1 — медленно.
   async function audio(url) {
     const item = byId.get(url.searchParams.get('id') || '');
-    const v = url.searchParams.get('v') || 'he';
-    const l = url.searchParams.get('lang') === 'en' ? 'en' : 'ru';
-    if (!item || !['he', 'slow', 'q'].includes(v)) return new Response('not found', { status: 404 });
-    const key = `mp3:${AUDIO_VER}:${v}:${v === 'q' ? l : 'he'}:${item.id}`;
+    const k = url.searchParams.get('k') === 'q' ? 'q' : 'a';
+    const l = url.searchParams.get('l') || '';
+    const slow = url.searchParams.get('s') === '1';
+    if (!item || !LEARN.includes(l)) return new Response('not found', { status: 404 });
+    let text;
+    if (k === 'q') {
+      const p = promptOf(item, l);
+      text = p.src ? `${p.q}: ${p.src}` : p.q;
+    } else text = answerOf(item, l);
+    if (!text) return new Response('not found', { status: 404 });
+    const style = slow ? `${l}-slow` : l;
+    const key = `mp3:2:${style}:${await sha(text)}`;
     let b64 = await store.get(key);
     if (!b64) {
       if (!speech) return new Response('no speech', { status: 503 });
-      let text = item.he;
-      if (v === 'q') {
-        const { q } = itemText(item, l);
-        text = item.kind === 'transform' ? `${q}: ${item.src}` : q;
-      }
-      const buf = await speech.speakMp3(text, v === 'q' ? l : v);
-      b64 = toB64(buf);
+      b64 = toB64(await speech.speakMp3(text, style));
       await store.put(key, b64);
     }
-    return new Response(fromB64(b64), { headers: { 'content-type': 'audio/mpeg', 'cache-control': 'public, max-age=31536000, immutable' } });
+    return mp3(fromB64(b64), true);
   }
 
   return {
@@ -166,7 +268,11 @@ export function createApi({ store, speech, env, now = () => Date.now(), cache = 
           case '/api/session': return await session(u);
           case '/api/check': return await check(u, req);
           case '/api/grade': return await gradeTask(u, await req.json());
-          case '/api/done': return await done(u);
+          case '/api/done': return await done(u, await req.json().catch(() => ({})));
+          case '/api/settings': return await settings(u, await req.json());
+          case '/api/talk': return await talk(u, req);
+          case '/api/tts': return await tts(u, await req.json());
+          case '/api/sendaudio': return await sendAudio(u, req, url);
         }
       } catch (e) {
         console.error('api', e);
@@ -177,6 +283,10 @@ export function createApi({ store, speech, env, now = () => Date.now(), cache = 
   };
 }
 
+async function sha(text) {
+  const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(h).slice(0, 12)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
 function toB64(buf) {
   const bytes = new Uint8Array(buf);
   let s = '';

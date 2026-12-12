@@ -11,15 +11,16 @@ import { openaiSpeech } from './speech.js';
 import { d1Store } from './store.js';
 import { COMMANDS } from './i18n.js';
 import { createApi } from './api.js';
+import { openaiChat } from './ai.js';
 import MINIAPP_HTML from '../miniapp/index.html';
 
-const makeBot = (env) => createBot({ tg: telegram(env.TELEGRAM_TOKEN), speech: openaiSpeech(env), store: d1Store(env.DB), env });
+const makeBot = (env) => createBot({ tg: telegram(env.TELEGRAM_TOKEN), speech: openaiSpeech(env), ai: openaiChat(env), store: d1Store(env.DB), env });
 
 const DESCRIPTION = {
-  ru: 'Иврит каждый день: я пишу фразу по-русски, ты отвечаешь голосовым на иврите. Ошибся — покажу, где, и озвучу правильно, повторишь.',
-  en: 'A little Hebrew every day: I send a phrase in English, you answer in Hebrew with a voice message. Get it wrong — I show where, play it correctly, and you repeat.',
+  ru: 'Иврит, английский или русский — каждый день, голосом. Фраза звучит, ты отвечаешь вслух; ошибся — покажу, где, и озвучу правильно. Аудиоуроки для прогулки и машины, разговоры с ИИ.',
+  en: 'Hebrew, English or Russian — every day, by voice. Hear a phrase, answer out loud; get it wrong and I show where and play it right. Hands-free audio lessons and AI conversations.',
 };
-const SHORT = { ru: 'Иврит голосом, по чуть-чуть каждый день', en: 'Speak Hebrew, a little every day' };
+const SHORT = { ru: 'Иврит, английский, русский — голосом, каждый день', en: 'Hebrew, English, Russian — speak a little every day' };
 
 export default {
   async fetch(req, env, ctx) {
@@ -37,7 +38,7 @@ export default {
       return new Response(MINIAPP_HTML, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' } });
     }
     if (url.pathname.startsWith('/api/')) {
-      const api = createApi({ store: d1Store(env.DB), speech: openaiSpeech(env), env, cache: typeof caches !== 'undefined' ? caches.default : null });
+      const api = createApi({ store: d1Store(env.DB), speech: openaiSpeech(env), ai: openaiChat(env), tg: telegram(env.TELEGRAM_TOKEN), env, cache: typeof caches !== 'undefined' ? caches.default : null });
       return api.handle(req, url);
     }
     if (url.pathname === '/setup' && req.method === 'POST') {
