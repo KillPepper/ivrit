@@ -18,10 +18,12 @@ const RU = {
 💬 <b>Разговор</b> — живой диалог с ИИ: врач, магазин, сосед, такси… Поправлю ошибки по ходу.
 
 Учить можно любой язык с любого: /learn
+Ступень — от Алефа до Далета (для английского и русского — A1–B2): /level
 Можно и прямо в чате: я пишу фразу, ты отвечаешь <b>голосовым</b> или текстом.
 
 /lesson — урок сейчас
 /learn — какой язык учим
+/level — ступень
 /sets — наборы фраз
 /times — когда напоминать
 /stats — статистика
@@ -88,6 +90,8 @@ const RU = {
   fromAsk: (L) => `Учим ${nr(L, 'nom')}. На каком языке давать задания?`,
   pairSet: (L, F) => `Учим: ${FLAG[L]} <b>${nr(L, 'nom')}</b> · задания: ${FLAG[F]} ${nr(F, 'prep')}\nПрогресс по каждой паре языков хранится отдельно.`,
   langBtn: (c) => `${FLAG[c]} ${nr(c, 'nom')[0].toUpperCase()}${nr(c, 'nom').slice(1)}`,
+  levelAsk: (L, list) => `Выбери ступень (${nr(L, 'nom')}):\n\n${list.map((x) => `<b>${x.name}</b> — ${x.desc}`).join('\n')}\n\nНовые фразы берутся из выбранной ступени, повторение идёт по всем. Сменить можно в любой момент: /level`,
+  levelSet: (name) => `Ступень: <b>${name}</b> ✅`,
 };
 
 const EN = {
@@ -100,10 +104,12 @@ const EN = {
 💬 <b>Conversation</b> — a real dialogue with AI: doctor, shop, neighbour, taxi… I correct mistakes as we go.
 
 Learn any of the three languages from any other: /learn
+Pick your level — Aleph to Dalet for Hebrew, A1–B2 for English and Russian: /level
 Or right here in chat: I send a phrase, you answer with a <b>voice message</b> or text.
 
 /lesson — start a lesson
 /learn — which language to learn
+/level — your level
 /sets — phrase sets
 /times — reminder times
 /stats — your progress
@@ -170,6 +176,8 @@ Or right here in chat: I send a phrase, you answer with a <b>voice message</b> o
   fromAsk: (L) => `Learning ${ne(L, 'nom')}. Which language should the tasks be in?`,
   pairSet: (L, F) => `Learning: ${FLAG[L]} <b>${ne(L, 'nom')}</b> · tasks: ${FLAG[F]} ${ne(F, 'prep')}\nProgress is kept separately for each language pair.`,
   langBtn: (c) => `${FLAG[c]} ${ne(c, 'nom')}`,
+  levelAsk: (L, list) => `Pick your ${ne(L, 'nom')} level:\n\n${list.map((x) => `<b>${x.name}</b> — ${x.desc}`).join('\n')}\n\nNew phrases come from the chosen level; reviews cover everything. Change it any time: /level`,
+  levelSet: (name) => `Level: <b>${name}</b> ✅`,
 };
 
 const DICT = { ru: RU, en: EN };
@@ -184,6 +192,7 @@ export const COMMANDS = {
   ru: [
     { command: 'lesson', description: 'Урок сейчас' },
     { command: 'learn', description: 'Какой язык учим' },
+    { command: 'level', description: 'Ступень (Алеф–Далет, A1–B2)' },
     { command: 'sets', description: 'Наборы фраз' },
     { command: 'times', description: 'Когда напоминать' },
     { command: 'stats', description: 'Статистика' },
@@ -194,6 +203,7 @@ export const COMMANDS = {
   en: [
     { command: 'lesson', description: 'Start a lesson' },
     { command: 'learn', description: 'Which language to learn' },
+    { command: 'level', description: 'Your level (Aleph–Dalet, A1–B2)' },
     { command: 'sets', description: 'Phrase sets' },
     { command: 'times', description: 'Reminder times' },
     { command: 'stats', description: 'Your progress' },

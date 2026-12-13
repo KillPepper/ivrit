@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 200" width="640" height="200">
+<g transform="translate(12,26) scale(0.5)"><path d="M176 136H336A60 60 0 0 1 396 196V276A60 60 0 0 1 336 336H232L162 392L176 336A60 60 0 0 1 116 276V196A60 60 0 0 1 176 136Z" transform="translate(-100,-120)" fill="#F2643D"/><g transform="translate(-100,-120)" fill="#FFFFFF"><rect x="183" y="206" width="34" height="60" rx="17"/><rect x="239" y="181" width="34" height="110" rx="17"/><rect x="295" y="196" width="34" height="80" rx="17"/></g></g>
+<text x="190" y="112" font-family="ui-rounded, 'SF Pro Rounded', Nunito, 'Arial Rounded MT Bold', system-ui, sans-serif" font-size="92" font-weight="700" fill="#1B2559" letter-spacing="-2">tagid li</text>
+<text x="194" y="162" font-family="ui-rounded, 'SF Pro Rounded', system-ui, sans-serif" font-size="30" font-weight="500" fill="#F2643D">תגיד לי · скажи мне · tell me</text>
+</svg>

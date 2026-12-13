@@ -11,12 +11,16 @@
     --bg2: var(--tg-theme-secondary-bg-color, #f2f2f7);
     --text: var(--tg-theme-text-color, #111111);
     --hint: var(--tg-theme-hint-color, #8e8e93);
-    --accent: var(--tg-theme-button-color, #2f80ed);
-    --accent-text: var(--tg-theme-button-text-color, #ffffff);
+    --accent: #F2643D;          /* фирменный коралловый */
+    --accent-text: #ffffff;
+    --ink: #1B2559;             /* фирменный ночной синий */
+    --cream: #FFF4EE;
+    --card: var(--cream);
     --ok: #20a35a;
     --warn: #e0a100;
     --bad: #e5484d;
   }
+  html[data-scheme="dark"] { --ink: #ffffff; --card: var(--bg2); }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
     font: 17px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
@@ -67,13 +71,23 @@
   @keyframes spin { to { transform: rotate(360deg); } }
   /* главная */
   .home { flex: 1; display: flex; flex-direction: column; gap: 12px; justify-content: center; }
-  .pair { align-self: center; border: 0; background: var(--bg2); color: var(--text); border-radius: 20px; padding: 8px 16px; font-size: 17px; }
-  .mode { display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; border: 0; border-radius: 18px; padding: 16px; background: var(--bg2); color: var(--text); }
+  .brand { display: flex; align-items: center; justify-content: center; gap: 12px; margin-bottom: 6px; }
+  .brand svg { width: 54px; height: 50px; flex: none; }
+  .wm { font-family: ui-rounded, "SF Pro Rounded", -apple-system, sans-serif; font-size: 40px; font-weight: 700; letter-spacing: -1px; line-height: 1; color: var(--ink); }
+  .tag { margin-top: 4px; font-size: 13px; font-weight: 500; color: var(--accent); }
+  .pair { align-self: center; border: 0; background: var(--card); color: var(--ink); border-radius: 20px; padding: 8px 16px; font-size: 17px; font-weight: 500; }
+  .mode { display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; border: 0; border-radius: 18px; padding: 16px; background: var(--card); color: var(--text); }
+  .mode b { color: var(--ink); }
+  .mode.primary b { color: var(--accent-text); }
+  .mode .ic { width: 52px; height: 52px; flex: none; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: var(--bg); }
+  .mode.primary .ic { background: rgba(255,255,255,.22); }
   .mode.primary { background: var(--accent); color: var(--accent-text); }
-  .mode .ic { font-size: 34px; }
+  .mode .ic { font-size: 28px; }
   .mode b { display: block; font-size: 19px; }
   .mode span { font-size: 14px; opacity: .75; }
   .mode:disabled { opacity: .4; }
+  .mode .cnt { display: block; margin-top: 4px; font-size: 13px; }
+  .pair.lvl { font-size: 15px; padding: 6px 14px; margin-top: -4px; }
   .center { text-align: center; }
   .h2 { font-size: 20px; font-weight: 650; text-align: center; margin: 6px 0; }
   /* аудиоурок */
@@ -130,6 +144,7 @@
       mAudio: 'Аудиоурок', mAudioD: 'Без рук, как Пимслер: слушай и отвечай в паузы',
       mTalk: 'Разговор', mTalkD: 'Диалог с ИИ: кафе, врач, такси, сосед…',
       learnQ: 'Какой язык учишь?', fromQ: 'На каком языке задания?', save: 'Сохранить', pairNote: 'Прогресс по каждой паре хранится отдельно',
+      levelLine: (n) => `Ступень: ${n} ✎`, levelQ: 'Выбери ступень', levelNote: 'Новые фразы берутся из выбранной ступени, повторение идёт по всем', levelCount: (a, b) => `выучено ${a} из ${b}`,
       lang0: (l) => L.ru.names[l][0][0].toUpperCase() + L.ru.names[l][0].slice(1),
       aTitle: '🎧 Аудиоурок', aIntro: 'Фраза прозвучит на одном языке — скажи её вслух на другом в паузу. Потом услышишь правильный ответ и повторишь.',
       aHere: '▶️ Слушать здесь', aSend: '📩 Прислать файлом в чат', aSendD: 'Чтобы слушать с выключенным экраном — в машине, на прогулке',
@@ -156,6 +171,7 @@
       mAudio: 'Audio lesson', mAudioD: 'Hands-free, Pimsleur style: listen and answer in the pauses',
       mTalk: 'Conversation', mTalkD: 'Talk with AI: café, doctor, taxi, neighbour…',
       learnQ: 'Which language are you learning?', fromQ: 'Which language for the tasks?', save: 'Save', pairNote: 'Progress is kept separately for each pair',
+      levelLine: (n) => `Level: ${n} ✎`, levelQ: 'Pick your level', levelNote: 'New phrases come from the chosen level; reviews cover everything', levelCount: (a, b) => `${a} of ${b} learned`,
       lang0: (l) => L.en.names[l][0],
       aTitle: '🎧 Audio lesson', aIntro: 'You hear a phrase in one language — say it out loud in the other during the pause. Then you hear the right answer and repeat it.',
       aHere: '▶️ Listen here', aSend: '📩 Send as a file to the chat', aSendD: 'To listen with the screen off — in the car or on a walk',
@@ -308,6 +324,12 @@
   async function boot() {
     tg?.ready();
     tg?.expand();
+    const scheme = () => {
+      const dark = tg?.colorScheme ? tg.colorScheme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+      document.documentElement.dataset.scheme = dark ? 'dark' : 'light';
+    };
+    scheme();
+    try { tg?.onEvent?.('themeChanged', scheme); } catch {}
     try { tg?.disableVerticalSwipes?.(); } catch {}
     try { setSession(await post('/api/session')); }
     catch (e) {
@@ -327,15 +349,19 @@
     stopAudio();
     try { tg?.BackButton?.hide(); } catch {}
     const has = S.tasks.length > 0;
+    const lv = S.levels?.find((x) => x.n === S.level);
     app.innerHTML = `<div class="home">
+        <div class="brand"><svg viewBox="100 120 312 288" aria-hidden="true"><path d="M176 136H336A60 60 0 0 1 396 196V276A60 60 0 0 1 336 336H232L162 392L176 336A60 60 0 0 1 116 276V196A60 60 0 0 1 176 136Z" fill="#F2643D"/><g fill="#fff"><rect x="183" y="206" width="34" height="60" rx="17"/><rect x="239" y="181" width="34" height="110" rx="17"/><rect x="295" y="196" width="34" height="80" rx="17"/></g></svg><div><div class="wm">tagid li</div><div class="tag">תגיד לי · скажи мне · tell me</div></div></div>
         <button class="pair" id="pair">${t.pairLine(S.learn, S.from)}</button>
+        ${S.levelName ? `<button class="pair lvl" id="lvl">${esc(t.levelLine(S.levelName))}</button>` : ''}
         <div class="center stat">${t.streak(S.streak)}</div>
-        <div class="center note">${has ? t.learned(S.learned, S.phrases) : t.allDone}</div>
+        <div class="center note">${has ? t.learned(lv ? lv.learned : S.learned, lv ? lv.total : S.phrases) : t.allDone}</div>
         <button class="mode primary" id="mTrain" ${has ? '' : 'disabled'}><span class="ic">🎤</span><div><b>${t.mTrain}</b><span>${t.mTrainD}</span></div></button>
         <button class="mode" id="mAudio" ${has ? '' : 'disabled'}><span class="ic">🎧</span><div><b>${t.mAudio}</b><span>${t.mAudioD}</span></div></button>
         <button class="mode" id="mTalk" ${S.ai ? '' : 'disabled'}><span class="ic">💬</span><div><b>${t.mTalk}</b><span>${S.ai ? t.mTalkD : t.tNoAi}</span></div></button>
       </div>`;
     $('#pair').onclick = () => { tap(); renderPair(); };
+    if ($('#lvl')) $('#lvl').onclick = () => { tap(); renderLevel(); };
     $('#mTrain').onclick = startTraining;
     $('#mAudio').onclick = () => { tap(); renderAudioIntro(); };
     $('#mTalk').onclick = () => { tap(); renderScenes(); };
@@ -364,12 +390,33 @@
       $('#save').onclick = async () => {
         if (learn === S.learn && from === S.from) return renderHome();
         spinner();
+        const changed = learn !== S.learn;
         try { setSession(await post('/api/settings', { learn, from })); } catch { app.innerHTML = `<div class="card"><div class="prompt">${t.err}</div></div>`; return; }
         haptic('success');
-        renderHome();
+        changed && S.levels?.length ? renderLevel() : renderHome();
       };
     };
     draw();
+  }
+
+  // ---------- ступень ----------
+  function renderLevel() {
+    screen++;
+    backTo(renderHome);
+    app.innerHTML = `<div class="home">
+        <div class="h2">${t.levelQ}</div>
+        ${(S.levels || []).map((x) => `<button class="mode ${x.n === S.level ? 'primary' : ''}" data-n="${x.n}"><div><b>${esc(x.name)}</b><span>${esc(x.desc)}</span><span class="cnt">${t.levelCount(x.learned, x.total)}</span></div></button>`).join('')}
+        <div class="center note">${t.levelNote}</div>
+      </div>`;
+    app.querySelectorAll('[data-n]').forEach((b) => (b.onclick = async () => {
+      tap();
+      const n = +b.dataset.n;
+      if (n === S.level) return renderHome();
+      spinner();
+      try { setSession(await post('/api/settings', { learn: S.learn, from: S.from, level: n })); } catch { app.innerHTML = `<div class="card"><div class="prompt">${t.err}</div></div>`; return; }
+      haptic('success');
+      renderHome();
+    }));
   }
 
   // ================= 🎤 ТРЕНИРОВКА =================

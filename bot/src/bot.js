@@ -1,14 +1,13 @@
 // Логика бота: урок в чате. Ответ голосовым или текстом → проверка →
 // верно: 👍 и сразу следующая фраза; ошибка: какие слова не те + правильный вариант голосом → повтори → дальше.
 // Много пользователей: у каждого свой язык (ru/en), прогресс, тариф, лимиты и приглашения.
-import { BASE_ITEMS } from '../../app/content.js';
 import { similarity, diffWords, esc, tokens } from './match.js';
 import { grade, buildLesson, shuffle, INTERVALS, MIN, DAY } from './srs.js';
 import { T, LANGS } from './i18n.js';
-import { LEARN, pairOf, itemsFor, setsFor, setTitleOf, answerOf, promptOf, noteOf, inLang, switchPair, validPair } from './langs.js';
+import { LEARN, ALL_ITEMS, pairOf, itemsFor, setsFor, setTitleOf, answerOf, promptOf, noteOf, inLang, switchPair, validPair, levelOf, setLevel, levelsInfo, levelName } from './langs.js';
 import { checkAnswer, REPEAT_OK } from './check.js';
 
-const byId = new Map(BASE_ITEMS.map((i) => [i.id, i]));
+const byId = new Map(ALL_ITEMS.map((i) => [i.id, i]));
 const DUNNO = /^(не\s*(знаю|помню)|я\s*не\s*знаю|хз|пас|\?+|don'?t\s*know|i\s*don'?t\s*know|no\s*idea|pass|idk|לא\s*יודע(ת)?)$/i;
 const TRIAL_DAYS = 14;
 const REF_DAYS = 7;
@@ -75,10 +74,12 @@ export function createBot({ tg, speech, ai = null, store, env = {}, now = () => 
   let lang = 'ru';
   let isOwner = false;
   let P = { learn: 'he', from: 'ru', ui: 'ru', key: 'he-ru' }; // пара языков: что учим и на каком задания
-  const use = (u) => { chat = u.id; lang = u.lang || u.langGuess || 'ru'; tx = T(lang); P = pairOf(u); };
+  const use = (u) => { chat = u.id; lang = u.lang || u.langGuess || 'ru'; tx = T(lang); P = { ...pairOf(u), level: levelOf(u) }; };
   const answer = (item) => answerOf(item, P.learn);
   const learnKb = () => kb([LEARN.map((c) => btn(tx.langBtn(c), `learn:${c}`))]);
   const fromKb = (L) => kb([LEARN.filter((c) => c !== L).map((c) => btn(tx.langBtn(c), `from:${L}${c}`))]);
+  const levelKb = (u) => kb(levelsInfo(u).map((x) => [btn(`${x.n === P.level ? '✅ ' : ''}${x.name} · ${x.learned}/${x.total}`, `lvl:${x.n}`)]));
+  const askLevel = (u) => send(tx.levelAsk(P.learn, levelsInfo(u)), levelKb(u));
 
   const send = (text, markup, extra = {}) =>
     tg.call('sendMessage', { chat_id: chat, text, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, reply_markup: markup, ...extra });
@@ -162,7 +163,7 @@ export function createBot({ tg, speech, ai = null, store, env = {}, now = () => 
     return `<blockquote>${html}</blockquote>${note ? `\n<i>${esc(note)}</i>` : ''}`;
   };
   const items = () => itemsFor(P.learn, P.from);
-  const sets = () => setsFor(P.learn, P.from);
+  const sets = () => setsFor(P.learn, P.from, P.level);
 
   async function startLesson(u, prefix = '') {
     if (!sets().some((s) => s.id === u.settings.activeSet)) u.settings.activeSet = sets()[0]?.id;
@@ -402,6 +403,7 @@ export function createBot({ tg, speech, ai = null, store, env = {}, now = () => 
       case '/plan': return send(planText(u));
       case '/lang': return send(tx.chooseLang, langKb);
       case '/learn': return send(`${tx.pairSet(P.learn, P.from)}\n\n${tx.learnAsk}`, learnKb());
+      case '/level': return askLevel(u);
       case '/admin': if (isOwner) return send(await adminText()); break;
       case '/grant': {
         // /grant <id> [дней] — выдать Pro (без дней) или продлить пробный период.
@@ -447,6 +449,12 @@ export function createBot({ tg, speech, ai = null, store, env = {}, now = () => 
         switchPair(u, L2, F2);
         use(u);
         tg.call('editMessageText', { chat_id: chat, message_id: mid, text: tx.pairSet(P.learn, P.from), parse_mode: 'HTML' }).catch(() => {});
+        return askLevel(u);
+      }
+      case 'lvl': {
+        if (!setLevel(u, +arg)) return;
+        use(u);
+        tg.call('editMessageText', { chat_id: chat, message_id: mid, text: tx.levelSet(levelName(P.learn, P.level, lang)), parse_mode: 'HTML' }).catch(() => {});
         return send(tx.practice, practiceKb());
       }
       case 'more':

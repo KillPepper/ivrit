@@ -1,14 +1,13 @@
 // API мини-аппа: тренировка, аудиоурок, разговор с ИИ. Прогресс общий с ботом (u:<id> в D1).
 // Пользователь определяется по подписанным Telegram данным (initData) в заголовке X-Init-Data.
-import { BASE_ITEMS } from '../../app/content.js';
 import { grade, buildLesson, shuffle, DAY } from './srs.js';
 import { verifyInitData } from './webapp.js';
 import { similarity, diffWords } from './match.js';
-import { LEARN, pairOf, itemsFor, setsFor, answerOf, promptOf, noteOf, switchPair, validPair } from './langs.js';
+import { LEARN, ALL_ITEMS, pairOf, itemsFor, setsFor, answerOf, promptOf, noteOf, switchPair, validPair, levelOf, setLevel, levelsInfo, levelName, cefrOf } from './langs.js';
 import { checkAnswer, REPEAT_OK } from './check.js';
 import { talkTurn, SCENES } from './ai.js';
 
-const byId = new Map(BASE_ITEMS.map((i) => [i.id, i]));
+const byId = new Map(ALL_ITEMS.map((i) => [i.id, i]));
 const TTS_PER_DAY = 400;
 const SEND_PER_DAY = 10;
 
@@ -67,7 +66,8 @@ export function createApi({ store, speech, ai = null, tg = null, env, now = () =
   async function session(u) {
     const P = pairOf(u);
     const items = itemsFor(P.learn, P.from);
-    const sets = setsFor(P.learn, P.from);
+    const level = levelOf(u, P.learn);
+    const sets = setsFor(P.learn, P.from, level);
     if (!sets.some((s) => s.id === u.settings.activeSet)) u.settings.activeSet = sets[0]?.id;
     const { fresh, reviews } = buildLesson(u, items, sets, now());
     const tasks = [
@@ -88,6 +88,9 @@ export function createApi({ store, speech, ai = null, tg = null, env, now = () =
       voiceLeft: voiceLeft(u),
       learned: learned(u),
       phrases: items.length,
+      level,
+      levelName: levelName(P.learn, level, P.ui),
+      levels: levelsInfo(u, P),
       ai: !!ai,
       scenes: Object.entries(SCENES).map(([id, s]) => ({ id, e: s.e, title: P.ui === 'en' ? s.en : s.ru })),
       tasks,
@@ -161,6 +164,7 @@ export function createApi({ store, speech, ai = null, tg = null, env, now = () =
   async function settings(u, body) {
     if (!validPair(body.learn, body.from)) return json({ error: 'pair' }, 400);
     switchPair(u, body.learn, body.from);
+    if (body.level != null && !setLevel(u, +body.level)) return json({ error: 'level' }, 400);
     return session(u);
   }
 
@@ -189,7 +193,7 @@ export function createApi({ store, speech, ai = null, tg = null, env, now = () =
       .filter((h) => h && (h.who === 'ai' || h.who === 'me'))
       .map((h) => ({ who: h.who, text: String(h.text || '').slice(0, 300) }))
       .slice(-16);
-    const r = await talkTurn(ai, { scene: String(body.scene || 'free'), history, learn: P.learn, from: P.from, ui: P.ui, heard, start: !!body.start });
+    const r = await talkTurn(ai, { scene: String(body.scene || 'free'), history, learn: P.learn, from: P.from, ui: P.ui, cefr: cefrOf(levelOf(u, P.learn)), heard, start: !!body.start });
     u.lastActive = now();
     await save(u);
     return json({ heard, ...r, voiceLeft: voiceLeft(u) });

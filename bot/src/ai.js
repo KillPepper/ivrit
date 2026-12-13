@@ -66,14 +66,23 @@ export const SCENES = {
 };
 
 // Одна реплика разговора. history — [{ who: 'ai' | 'me', text }].
-export async function talkTurn(ai, { scene, history, learn, from, ui, heard, start }) {
+// Как говорить с учеником каждой ступени.
+const LEVEL_STYLE = {
+  A1: 'level A1 (beginner): very short sentences of 3–7 words, present tense, the most common everyday words, one simple question per turn',
+  A2: 'level A2: short simple sentences up to ~12 words, present and past tense, common everyday words',
+  B1: 'level B1: natural sentences up to ~18 words, all tenses, everyday connectors (because, although, if)',
+  B2: 'level B2: natural fluent speech up to ~25 words, idioms and richer vocabulary are welcome, formal register when the scene needs it',
+};
+
+export async function talkTurn(ai, { scene, history, learn, from, ui, cefr = 'A2', heard, start }) {
   const S = SCENES[scene] || SCENES.free;
   const L = LANG_EN[learn];
-  const system = `You are a role-play conversation partner for a language learner practising spoken ${L} (level A2–B1).
+  const style = LEVEL_STYLE[cefr] || LEVEL_STYLE.A2;
+  const system = `You are a role-play conversation partner for a language learner practising spoken ${L} at ${style}.
 Scene: ${S.brief}${learn === 'he' ? ' The scene takes place in Israel.' : learn === 'ru' ? ' The scene can take place anywhere Russian is spoken.' : ''}
 Rules:
 - Speak only ${L}${learn === 'he' ? ' (modern Israeli Hebrew, no niqqud)' : ''}. Stay in character. Your character is a man (the voice is male).
-- Short, simple, natural sentences: 1–2 sentences, max ~20 words per turn. Ask a question to keep the conversation going.
+- 1–2 sentences per turn, matching the learner's level above. Ask a question to keep the conversation going.
 - Address the learner in masculine forms unless they clearly speak about themselves in feminine.
 - After about 8 exchanges, wrap up the scene naturally and set "end": true.
 For the learner's last line (if any), check it: if it has mistakes or sounds unnatural, give "fix" = the corrected natural version in ${L} and "why" = a very short explanation in ${LANG_EN[ui]} (max 12 words). If it is fine, "fix" = "" and "why" = "".
