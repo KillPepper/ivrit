@@ -21,11 +21,15 @@
     --bad: #e5484d;
   }
   html[data-scheme="dark"] { --ink: #ffffff; --card: var(--bg2); }
+  /* тема, выбранная вручную, перекрывает цвета Telegram */
+  html[data-force="light"] { --bg: #ffffff; --bg2: #f2f2f7; --text: #111111; --hint: #8e8e93; }
+  html[data-force="dark"] { --bg: #12161f; --bg2: #1e2431; --text: #f3f4f6; --hint: #8b93a5; }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
     font: 17px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
     -webkit-user-select: none; user-select: none; overscroll-behavior: none; }
-  #app { display: flex; flex-direction: column; height: 100%; padding: 12px 16px calc(16px + env(safe-area-inset-bottom)); max-width: 560px; margin: 0 auto; }
+  #app { display: flex; flex-direction: column; height: 100%; max-width: 560px; margin: 0 auto;
+    padding: calc(12px + var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px)) 18px calc(16px + env(safe-area-inset-bottom)); }
   .top { display: flex; align-items: center; gap: 10px; min-height: 28px; }
   .bar { flex: 1; height: 8px; background: var(--bg2); border-radius: 8px; overflow: hidden; }
   .bar i { display: block; height: 100%; width: 0; background: var(--ok); border-radius: 8px; transition: width .35s ease; }
@@ -71,12 +75,56 @@
   @keyframes spin { to { transform: rotate(360deg); } }
   /* главная */
   .home { flex: 1; display: flex; flex-direction: column; gap: 12px; justify-content: center; }
-  .brand { display: flex; align-items: center; justify-content: center; gap: 12px; margin-bottom: 6px; }
-  .brand svg { width: 54px; height: 50px; flex: none; }
-  .wm { font-family: ui-rounded, "SF Pro Rounded", -apple-system, sans-serif; font-size: 40px; font-weight: 700; letter-spacing: -1px; line-height: 1; color: var(--ink); }
-  .tag { margin-top: 4px; font-size: 13px; font-weight: 500; color: var(--accent); }
+  /* главная */
+  .main { flex: 1; display: flex; flex-direction: column; gap: 14px; min-height: 0; overflow-y: auto; }
+  .hdr { display: flex; align-items: center; justify-content: space-between; padding: 6px 0 4px; }
+  .logo { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .logo svg { width: 50px; height: 46px; flex: none; }
+  .wm { font-family: ui-rounded, "SF Pro Rounded", -apple-system, sans-serif; font-size: 34px; font-weight: 700; letter-spacing: -.5px; line-height: 1; color: var(--ink); white-space: nowrap; }
+  .tag { margin-top: 5px; font-size: 13px; font-weight: 500; color: var(--accent); white-space: nowrap; }
+  .gear { width: 44px; height: 44px; flex: none; border: 0; border-radius: 50%; background: var(--card); color: var(--ink); display: flex; align-items: center; justify-content: center; }
+  .gear svg { width: 22px; height: 22px; }
+  .panel { background: var(--card); border-radius: 20px; padding: 2px 16px; }
+  .rowbtn { display: flex; align-items: center; gap: 12px; width: 100%; border: 0; background: none; color: var(--text); padding: 13px 0; text-align: left; }
+  .rowbtn + .rowbtn { border-top: 1px solid rgba(127,127,127,.18); }
+  .rowbtn .kv { flex: 1; min-width: 0; }
+  .rowbtn .k { display: block; font-size: 13px; color: var(--hint); }
+  .rowbtn .v { display: block; font-size: 18px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chev { font-size: 22px; color: var(--hint); }
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .tile { background: var(--card); border-radius: 20px; padding: 14px 16px; }
+  .tile .num { font-size: 28px; font-weight: 700; color: var(--ink); line-height: 1.1; }
+  .tile .num small { font-size: 17px; font-weight: 600; color: var(--hint); }
+  .tile .lbl { font-size: 13px; color: var(--hint); margin-top: 2px; }
+  .prog { height: 6px; border-radius: 6px; background: rgba(127,127,127,.2); margin-top: 10px; overflow: hidden; }
+  .prog i { display: block; height: 100%; background: var(--accent); border-radius: 6px; }
+  .today { background: var(--card); border-radius: 20px; padding: 16px; }
+  .today .th { display: flex; justify-content: space-between; align-items: baseline; }
+  .today .h { font-size: 16px; font-weight: 600; color: var(--ink); }
+  .today .streak { font-size: 15px; font-weight: 600; color: var(--accent); }
+  .lp { width: 96px; flex: none; text-align: right; }
+  .lpn { display: block; font-size: 13px; color: var(--hint); }
+  .lp .prog { display: block; margin-top: 6px; }
+  .today .nums { display: grid; grid-template-columns: repeat(3, 1fr); margin: 12px 0 14px; text-align: center; }
+  .today .nums b { display: block; font-size: 26px; color: var(--ink); line-height: 1.1; }
+  .today .nums span { font-size: 13px; color: var(--hint); }
+  .today .nums > div + div { border-left: 1px solid rgba(127,127,127,.18); }
+  .week { display: grid; grid-template-columns: repeat(7, 1fr); text-align: center; gap: 4px; }
+  .week span { font-size: 12px; color: var(--hint); }
+  .week i { display: block; width: 30px; height: 30px; margin: 4px auto 0; border-radius: 50%; background: rgba(127,127,127,.16); font-style: normal; font-size: 15px; line-height: 30px; color: #fff; }
+  .week i.on { background: var(--accent); }
+  .week i.now { box-shadow: 0 0 0 2px var(--accent) inset; }
+  .week i.on.now { box-shadow: none; }
+  .alldone { text-align: center; color: var(--hint); font-size: 15px; margin-top: 4px; }
+  .modes { margin-top: auto; display: flex; flex-direction: column; gap: 12px; }
+  .seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; background: var(--card); padding: 4px; border-radius: 14px; }
+  .seg button { border: 0; border-radius: 10px; padding: 10px 4px; font-size: 15px; background: none; color: var(--text); }
+  .seg button.on { background: var(--accent); color: var(--accent-text); font-weight: 600; }
+  .sect { font-size: 13px; color: var(--hint); text-transform: uppercase; letter-spacing: .4px; margin: 8px 4px -6px; }
+  .title { font-size: 28px; font-weight: 700; color: var(--ink); margin: 4px 0; }
   .pair { align-self: center; border: 0; background: var(--card); color: var(--ink); border-radius: 20px; padding: 8px 16px; font-size: 17px; font-weight: 500; }
-  .mode { display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; border: 0; border-radius: 18px; padding: 16px; background: var(--card); color: var(--text); }
+  .mode { display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; border: 0; border-radius: 20px; padding: 16px; background: var(--card); color: var(--text); }
+  .mode.primary { padding: 18px 16px; }
   .mode b { color: var(--ink); }
   .mode.primary b { color: var(--accent-text); }
   .mode .ic { width: 52px; height: 52px; flex: none; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: var(--bg); }
@@ -144,6 +192,10 @@
       mAudio: 'Аудиоурок', mAudioD: 'Без рук, как Пимслер: слушай и отвечай в паузы',
       mTalk: 'Разговор', mTalkD: 'Диалог с ИИ: кафе, врач, такси, сосед…',
       learnQ: 'Какой язык учишь?', fromQ: 'На каком языке задания?', save: 'Сохранить', pairNote: 'Прогресс по каждой паре хранится отдельно',
+      pairLbl: 'Учу', levelLbl: 'Ступень', pairVal: (l, f) => `${FLAG[l]} ${L.ru.lang0(l)} · с ${L.ru.names[f][2]}`,
+      streakLbl: 'дней подряд', streakN: (n) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? 'день' : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? 'дня' : 'дней'} подряд`, learnedLbl: 'выучено на ступени', todayH: 'Урок на сегодня', newLbl: 'новых', revLbl: 'повторить', minLbl: 'минуты', wd: ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'],
+      settings: 'Настройки', doneBtn: 'Готово', pairTitle: 'Языки', themeLbl: 'Оформление', tAuto: 'Как в Telegram', tLight: 'Светлая', tDark: 'Тёмная', studyLbl: 'Учёба',
+      botNote: 'Напоминания и язык интерфейса — в чате с ботом: /times, /lang',
       levelLine: (n) => `Ступень: ${n} ✎`, levelQ: 'Выбери ступень', levelNote: 'Новые фразы берутся из выбранной ступени, повторение идёт по всем', levelCount: (a, b) => `выучено ${a} из ${b}`,
       lang0: (l) => L.ru.names[l][0][0].toUpperCase() + L.ru.names[l][0].slice(1),
       aTitle: '🎧 Аудиоурок', aIntro: 'Фраза прозвучит на одном языке — скажи её вслух на другом в паузу. Потом услышишь правильный ответ и повторишь.',
@@ -171,6 +223,10 @@
       mAudio: 'Audio lesson', mAudioD: 'Hands-free, Pimsleur style: listen and answer in the pauses',
       mTalk: 'Conversation', mTalkD: 'Talk with AI: café, doctor, taxi, neighbour…',
       learnQ: 'Which language are you learning?', fromQ: 'Which language for the tasks?', save: 'Save', pairNote: 'Progress is kept separately for each pair',
+      pairLbl: 'Learning', levelLbl: 'Level', pairVal: (l, f) => `${FLAG[l]} ${L.en.lang0(l)} · from ${L.en.names[f][2]}`,
+      streakLbl: 'day streak', streakN: (n) => `${n}-day streak`, learnedLbl: 'learned at this level', todayH: 'Today’s lesson', newLbl: 'new', revLbl: 'to review', minLbl: 'minutes', wd: ['S', 'M', 'T', 'W', 'T', 'F', 'S'],
+      settings: 'Settings', doneBtn: 'Done', pairTitle: 'Languages', themeLbl: 'Appearance', tAuto: 'Like Telegram', tLight: 'Light', tDark: 'Dark', studyLbl: 'Study',
+      botNote: 'Reminders and interface language are in the bot chat: /times, /lang',
       levelLine: (n) => `Level: ${n} ✎`, levelQ: 'Pick your level', levelNote: 'New phrases come from the chosen level; reviews cover everything', levelCount: (a, b) => `${a} of ${b} learned`,
       lang0: (l) => L.en.names[l][0],
       aTitle: '🎧 Audio lesson', aIntro: 'You hear a phrase in one language — say it out loud in the other during the pause. Then you hear the right answer and repeat it.',
@@ -324,12 +380,8 @@
   async function boot() {
     tg?.ready();
     tg?.expand();
-    const scheme = () => {
-      const dark = tg?.colorScheme ? tg.colorScheme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
-      document.documentElement.dataset.scheme = dark ? 'dark' : 'light';
-    };
-    scheme();
-    try { tg?.onEvent?.('themeChanged', scheme); } catch {}
+    applyTheme();
+    try { tg?.onEvent?.('themeChanged', applyTheme); } catch {}
     try { tg?.disableVerticalSwipes?.(); } catch {}
     try { setSession(await post('/api/session')); }
     catch (e) {
@@ -344,78 +396,143 @@
     return true;
   }
 
+  // Тема: «как в Telegram», светлая или тёмная — выбор хранится на устройстве.
+  const THEME_KEY = 'tl-theme';
+  const themeMode = () => { try { return localStorage.getItem(THEME_KEY) || 'auto'; } catch { return 'auto'; } };
+  function applyTheme() {
+    const mode = themeMode();
+    const dark = mode === 'auto' ? (tg?.colorScheme ? tg.colorScheme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches) : mode === 'dark';
+    const root = document.documentElement;
+    root.dataset.scheme = dark ? 'dark' : 'light';
+    if (mode === 'auto') delete root.dataset.force; else root.dataset.force = mode;
+    try {
+      const bg = getComputedStyle(root).getPropertyValue('--bg').trim();
+      if (mode === 'auto') { tg?.setHeaderColor?.('bg_color'); tg?.setBackgroundColor?.('bg_color'); }
+      else if (/^#[0-9a-f]{6}$/i.test(bg)) { tg?.setHeaderColor?.(bg); tg?.setBackgroundColor?.(bg); tg?.setBottomBarColor?.(bg); }
+    } catch {}
+  }
+
+  const MARK = '<svg viewBox="100 120 312 288" aria-hidden="true"><path d="M176 136H336A60 60 0 0 1 396 196V276A60 60 0 0 1 336 336H232L162 392L176 336A60 60 0 0 1 116 276V196A60 60 0 0 1 176 136Z" fill="#F2643D"/><g fill="#fff"><rect x="183" y="206" width="34" height="60" rx="17"/><rect x="239" y="181" width="34" height="110" rx="17"/><rect x="295" y="196" width="34" height="80" rx="17"/></g></svg>';
+  const GEAR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 4.3c.4-1.8 2.9-1.8 3.4 0a1.7 1.7 0 0 0 2.6 1.1c1.5-.9 3.3.8 2.4 2.4a1.7 1.7 0 0 0 1 2.5c1.8.5 1.8 3 0 3.5a1.7 1.7 0 0 0-1 2.6c.9 1.5-.9 3.3-2.4 2.4a1.7 1.7 0 0 0-2.6 1c-.5 1.8-3 1.8-3.4 0a1.7 1.7 0 0 0-2.6-1c-1.5.9-3.3-.9-2.4-2.4a1.7 1.7 0 0 0-1-2.6c-1.8-.5-1.8-3 0-3.5a1.7 1.7 0 0 0 1-2.5c-.9-1.6.9-3.3 2.4-2.4a1.7 1.7 0 0 0 2.6-1.1z"/><circle cx="12" cy="12" r="3"/></svg>';
+  const studyRows = () => `<div class="panel">
+      <button class="rowbtn" id="pair"><span class="kv"><span class="k">${t.pairLbl}</span><span class="v">${t.pairVal(S.learn, S.from)}</span></span><span class="chev">›</span></button>
+      ${S.levelName ? `<button class="rowbtn" id="lvl"><span class="kv"><span class="k">${t.levelLbl}</span><span class="v">${esc(S.levelName)}</span></span>${levelProg()}<span class="chev">›</span></button>` : ''}
+    </div>`;
+  const levelProg = () => {
+    const lv = S.levels?.find((x) => x.n === S.level);
+    if (!lv) return '';
+    return `<span class="lp"><span class="lpn">${lv.learned} / ${lv.total}</span><span class="prog"><i style="width:${lv.total ? Math.round((lv.learned / lv.total) * 100) : 0}%"></i></span></span>`;
+  };
+  const bindStudyRows = (back) => {
+    $('#pair').onclick = () => { tap(); renderPair(back); };
+    if ($('#lvl')) $('#lvl').onclick = () => { tap(); renderLevel(back); };
+  };
+
   function renderHome() {
     screen++;
     stopAudio();
     try { tg?.BackButton?.hide(); } catch {}
     const has = S.tasks.length > 0;
-    const lv = S.levels?.find((x) => x.n === S.level);
-    app.innerHTML = `<div class="home">
-        <div class="brand"><svg viewBox="100 120 312 288" aria-hidden="true"><path d="M176 136H336A60 60 0 0 1 396 196V276A60 60 0 0 1 336 336H232L162 392L176 336A60 60 0 0 1 116 276V196A60 60 0 0 1 176 136Z" fill="#F2643D"/><g fill="#fff"><rect x="183" y="206" width="34" height="60" rx="17"/><rect x="239" y="181" width="34" height="110" rx="17"/><rect x="295" y="196" width="34" height="80" rx="17"/></g></svg><div><div class="wm">tagid li</div><div class="tag">תגיד לי · скажи мне · tell me</div></div></div>
-        <button class="pair" id="pair">${t.pairLine(S.learn, S.from)}</button>
-        ${S.levelName ? `<button class="pair lvl" id="lvl">${esc(t.levelLine(S.levelName))}</button>` : ''}
-        <div class="center stat">${t.streak(S.streak)}</div>
-        <div class="center note">${has ? t.learned(lv ? lv.learned : S.learned, lv ? lv.total : S.phrases) : t.allDone}</div>
-        <button class="mode primary" id="mTrain" ${has ? '' : 'disabled'}><span class="ic">🎤</span><div><b>${t.mTrain}</b><span>${t.mTrainD}</span></div></button>
-        <button class="mode" id="mAudio" ${has ? '' : 'disabled'}><span class="ic">🎧</span><div><b>${t.mAudio}</b><span>${t.mAudioD}</span></div></button>
-        <button class="mode" id="mTalk" ${S.ai ? '' : 'disabled'}><span class="ic">💬</span><div><b>${t.mTalk}</b><span>${S.ai ? t.mTalkD : t.tNoAi}</span></div></button>
+    const fresh = new Set(S.tasks.filter((x) => x.phase === 'new').map((x) => x.id)).size;
+    const review = S.tasks.filter((x) => x.phase === 'review').length;
+    app.innerHTML = `<div class="main">
+        <div class="hdr">
+          <div class="logo">${MARK}<div><div class="wm">tagid li</div><div class="tag">תגיד לי · скажи мне · tell me</div></div></div>
+          <button class="gear" id="gear" aria-label="${t.settings}">${GEAR}</button>
+        </div>
+        ${studyRows()}
+        <div class="today">
+          <div class="th"><span class="h">${t.todayH}</span><span class="streak">🔥 ${t.streakN(S.streak)}</span></div>
+          ${has ? `<div class="nums"><div><b>${fresh}</b><span>${t.newLbl}</span></div><div><b>${review}</b><span>${t.revLbl}</span></div><div><b>~${Math.max(1, Math.round((S.tasks.length * 20) / 60))}</b><span>${t.minLbl}</span></div></div>` : `<div class="alldone">${t.allDone}</div>`}
+          ${S.week ? `<div class="week">${S.week.map((d, k) => `<div><span>${t.wd[d.wd]}</span><i class="${d.n ? 'on' : ''} ${k === 6 ? 'now' : ''}">${d.n ? '✓' : ''}</i></div>`).join('')}</div>` : ''}
+        </div>
+        <div class="modes">
+          <button class="mode primary" id="mTrain" ${has ? '' : 'disabled'}><span class="ic">🎤</span><div><b>${t.mTrain}</b><span>${t.mTrainD}</span></div></button>
+          <button class="mode" id="mAudio" ${has ? '' : 'disabled'}><span class="ic">🎧</span><div><b>${t.mAudio}</b><span>${t.mAudioD}</span></div></button>
+          <button class="mode" id="mTalk" ${S.ai ? '' : 'disabled'}><span class="ic">💬</span><div><b>${t.mTalk}</b><span>${S.ai ? t.mTalkD : t.tNoAi}</span></div></button>
+        </div>
       </div>`;
-    $('#pair').onclick = () => { tap(); renderPair(); };
-    if ($('#lvl')) $('#lvl').onclick = () => { tap(); renderLevel(); };
+    bindStudyRows(renderHome);
+    $('#gear').onclick = () => { tap(); renderSettings(); };
     $('#mTrain').onclick = startTraining;
     $('#mAudio').onclick = () => { tap(); renderAudioIntro(); };
     $('#mTalk').onclick = () => { tap(); renderScenes(); };
+  }
+
+  // ---------- настройки ----------
+  function renderSettings() {
+    screen++;
+    backTo(renderHome);
+    const mode = themeMode();
+    app.innerHTML = `<div class="main">
+        <div class="title">${t.settings}</div>
+        <div class="sect">${t.themeLbl}</div>
+        <div class="seg">${[['auto', t.tAuto], ['light', t.tLight], ['dark', t.tDark]].map(([m, l]) => `<button class="${m === mode ? 'on' : ''}" data-m="${m}">${l}</button>`).join('')}</div>
+        <div class="sect">${t.studyLbl}</div>
+        ${studyRows()}
+        <div class="note center" style="margin-top:8px">${t.botNote}</div>
+      </div>
+      <div class="bottom"><button class="start" id="ok">${t.doneBtn}</button></div>`;
+    $('#ok').onclick = () => { tap(); renderHome(); };
+    app.querySelectorAll('[data-m]').forEach((b) => (b.onclick = () => {
+      tap();
+      try { localStorage.setItem(THEME_KEY, b.dataset.m); } catch {}
+      applyTheme();
+      renderSettings();
+    }));
+    bindStudyRows(renderSettings);
   }
   function backTo(fn) {
     try { tg?.BackButton?.show(); tg?.BackButton?.offClick?.(backTo.h); backTo.h = () => { stopAudio(); fn(); }; tg?.BackButton?.onClick(backTo.h); } catch {}
   }
 
   // ---------- пара языков ----------
-  function renderPair() {
+  function renderPair(back = renderHome) {
     screen++;
-    backTo(renderHome);
+    backTo(back);
     let learn = S.learn, from = S.from;
     const draw = () => {
       if (from === learn) from = LANGS.find((x) => x !== learn);
-      app.innerHTML = `<div class="home">
-          <div class="h2">${t.learnQ}</div>
-          <div class="row">${LANGS.map((l) => `<button class="chip ${l === learn ? 'primary' : ''}" data-l="${l}">${FLAG[l]} ${t.lang0(l)}</button>`).join('')}</div>
-          <div class="h2">${t.fromQ}</div>
-          <div class="row">${LANGS.filter((l) => l !== learn).map((l) => `<button class="chip ${l === from ? 'primary' : ''}" data-f="${l}">${FLAG[l]} ${t.lang0(l)}</button>`).join('')}</div>
-          <div class="center note">${t.pairNote}</div>
+      app.innerHTML = `<div class="main">
+          <div class="title">${t.pairTitle}</div>
+          <div class="sect">${t.learnQ}</div>
+          <div class="seg">${LANGS.map((l) => `<button class="${l === learn ? 'on' : ''}" data-l="${l}">${FLAG[l]} ${t.lang0(l)}</button>`).join('')}</div>
+          <div class="sect">${t.fromQ}</div>
+          <div class="seg" style="grid-template-columns:1fr 1fr">${LANGS.filter((l) => l !== learn).map((l) => `<button class="${l === from ? 'on' : ''}" data-f="${l}">${FLAG[l]} ${t.lang0(l)}</button>`).join('')}</div>
+          <div class="note center" style="margin-top:4px">${t.pairNote}</div>
         </div>
         <div class="bottom"><button class="start" id="save">${t.save}</button></div>`;
       app.querySelectorAll('[data-l]').forEach((b) => (b.onclick = () => { tap(); learn = b.dataset.l; draw(); }));
       app.querySelectorAll('[data-f]').forEach((b) => (b.onclick = () => { tap(); from = b.dataset.f; draw(); }));
       $('#save').onclick = async () => {
-        if (learn === S.learn && from === S.from) return renderHome();
+        if (learn === S.learn && from === S.from) return back();
         spinner();
         const changed = learn !== S.learn;
         try { setSession(await post('/api/settings', { learn, from })); } catch { app.innerHTML = `<div class="card"><div class="prompt">${t.err}</div></div>`; return; }
         haptic('success');
-        changed && S.levels?.length ? renderLevel() : renderHome();
+        changed && S.levels?.length ? renderLevel(back) : back();
       };
     };
     draw();
   }
 
   // ---------- ступень ----------
-  function renderLevel() {
+  function renderLevel(back = renderHome) {
     screen++;
-    backTo(renderHome);
-    app.innerHTML = `<div class="home">
-        <div class="h2">${t.levelQ}</div>
+    backTo(back);
+    app.innerHTML = `<div class="main" style="overflow:auto">
+        <div class="title">${t.levelQ}</div>
         ${(S.levels || []).map((x) => `<button class="mode ${x.n === S.level ? 'primary' : ''}" data-n="${x.n}"><div><b>${esc(x.name)}</b><span>${esc(x.desc)}</span><span class="cnt">${t.levelCount(x.learned, x.total)}</span></div></button>`).join('')}
         <div class="center note">${t.levelNote}</div>
       </div>`;
     app.querySelectorAll('[data-n]').forEach((b) => (b.onclick = async () => {
       tap();
       const n = +b.dataset.n;
-      if (n === S.level) return renderHome();
+      if (n === S.level) return back();
       spinner();
       try { setSession(await post('/api/settings', { learn: S.learn, from: S.from, level: n })); } catch { app.innerHTML = `<div class="card"><div class="prompt">${t.err}</div></div>`; return; }
       haptic('success');
-      renderHome();
+      back();
     }));
   }
 

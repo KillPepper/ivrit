@@ -90,6 +90,7 @@ export function createApi({ store, speech, ai = null, tg = null, env, now = () =
       phrases: items.length,
       level,
       levelName: levelName(P.learn, level, P.ui),
+      week: Array.from({ length: 7 }, (_, k) => { const d = local(now() - (6 - k) * DAY).day; return { wd: new Date(`${d}T12:00:00Z`).getUTCDay(), n: u.stats.days?.[d] || 0 }; }),
       levels: levelsInfo(u, P),
       ai: !!ai,
       scenes: Object.entries(SCENES).map(([id, s]) => ({ id, e: s.e, title: P.ui === 'en' ? s.en : s.ru })),
