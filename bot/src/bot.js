@@ -579,6 +579,7 @@ export function createBot({ tg, speech, ai = null, store, env = {}, now = () => 
         if (!u.lesson) await startLesson(u, `${tx.letsStart}\n\n`);
         else if (!speech?.canHear) await send(tx.noVoice);
         else if (!voiceAllowed(u)) await send(tx.voiceLimit(FREE_VOICE));
+        else if ((msg.voice || msg.audio || msg.video_note).duration > 60) await send(tx.tooLong);
         else if (!budget.take(u)) await send(tx.aiLimit(budget.LIMIT));
         else {
           tg.call('sendChatAction', { chat_id: chat, action: 'typing' }).catch(() => {});

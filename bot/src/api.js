@@ -109,6 +109,7 @@ export function createApi({ store, speech, ai = null, tg = null, env, now = () =
     const audio = fd.get('audio');
     if (!audio || typeof audio === 'string') return { text: String(fd.get('text') || '').trim().slice(0, 300) };
     if (!speech) return { error: json({ error: 'nospeech' }, 503) };
+    if (audio.size > 1.5e6) return { error: json({ error: 'size' }, 413) }; // ~1.5 МБ — больше минуты речи
     if (!spend(u)) return { error: json({ error: 'limit', limit: FREE_VOICE }, 429) };
     if (!budget.take(u)) return { error: aiLimit() };
     await save(u);
