@@ -185,7 +185,7 @@
       you: 'Ты сказал', dunno: '🤷 Не помню', hint: '💡 Подсказка', next: 'Дальше ➡️', skip: 'Пропустить ➡️', accept: '✅ Я сказал правильно', known: 'Уже знаю',
       repeatNow: 'Послушай и повтори', typeIn: (l) => `Напиши ${L.ru.names[l][1]}`, send: 'OK', altOk: 'Так тоже можно. Ещё вариант:',
       done: 'Урок готов!', firstTry: (a, b) => `С первого раза: ${a} из ${b}`, more: 'Ещё урок', close: 'Закрыть', home: '🏠 На главную',
-      allDone: 'Всё повторено, новых фраз нет 🎉', noMic: 'Микрофон недоступен — отвечай текстом', limit: (n) => `Бесплатные голосовые на сегодня закончились (${n}). Отвечай текстом или пригласи друга в боте: /invite`,
+      allDone: 'Всё повторено, новых фраз нет 🎉', noMic: 'Микрофон недоступен — отвечай текстом', aiLimit: (n) => `Лимит голосовой проверки на сегодня исчерпан (${n}). Отвечай текстом — завтра обновится.`, limit: (n) => `Бесплатные голосовые на сегодня закончились (${n}). Отвечай текстом или пригласи друга в боте: /invite`,
       err: 'Ошибка связи. Попробуй ещё раз', openBot: 'Открой бота и нажми /start',
       pairLine: (l, f) => `${FLAG[l]} Учу ${L.ru.names[l][0]} · ${FLAG[f]} с ${L.ru.names[f][2]} ✎`,
       mTrain: 'Тренировка', mTrainD: 'Отвечаешь голосом, проверяю каждое слово',
@@ -216,7 +216,7 @@
       you: 'You said', dunno: '🤷 Don’t know', hint: '💡 Hint', next: 'Next ➡️', skip: 'Skip ➡️', accept: '✅ I said it right', known: 'I know this',
       repeatNow: 'Listen and repeat', typeIn: (l) => `Type ${L.en.names[l][1]}`, send: 'OK', altOk: 'That works too. Another way:',
       done: 'Lesson done!', firstTry: (a, b) => `First try: ${a} of ${b}`, more: 'Another lesson', close: 'Close', home: '🏠 Home',
-      allDone: 'Everything is reviewed, no new phrases 🎉', noMic: 'Microphone unavailable — answer with text', limit: (n) => `You’ve used today’s free voice answers (${n}). Answer with text or invite a friend in the bot: /invite`,
+      allDone: 'Everything is reviewed, no new phrases 🎉', noMic: 'Microphone unavailable — answer with text', aiLimit: (n) => `Today’s voice-checking limit is used up (${n}). Answer with text — it resets tomorrow.`, limit: (n) => `You’ve used today’s free voice answers (${n}). Answer with text or invite a friend in the bot: /invite`,
       err: 'Connection error. Please try again', openBot: 'Open the bot and tap /start',
       pairLine: (l, f) => `${FLAG[l]} Learning ${L.en.names[l][0]} · ${FLAG[f]} from ${L.en.names[f][2]} ✎`,
       mTrain: 'Training', mTrainD: 'Answer by voice, every word is checked',
@@ -243,6 +243,7 @@
   let muted = localStorage.getItem('tl.muted') === '1';
   let screen = 0; // номер экрана — чтобы старые таймеры не трогали новый экран
 
+  const limitText = (d) => (d?.error === 'ailimit' ? t.aiLimit(d.limit) : t.limit(d?.limit || 20));
   // ---------- сеть ----------
   async function post(path, body, isForm) {
     const r = await fetch(API + path, {
@@ -270,7 +271,7 @@
     v.setUint32(24, 24000, true); v.setUint32(28, 48000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
     try { player.src = URL.createObjectURL(new Blob([b], { type: 'audio/wav' })); player.play().catch(() => {}); } catch {}
   }
-  const audioUrl = (id, k, slow) => `${API}/api/audio?id=${encodeURIComponent(id)}&k=${k}&l=${k === 'q' ? S.from : S.learn}&s=${slow ? 1 : 0}&v=2`;
+  const audioUrl = (id, k, slow) => `${API}/api/audio?id=${encodeURIComponent(id)}&k=${k}&l=${k === 'q' ? S.from : S.learn}&s=${slow ? 1 : 0}&v=2&u=${S.uid}&t=${S.audioKey}`;
   let playing = null;
   function playUrl(url, maxMs = 20000) {
     return new Promise((resolve) => {
@@ -562,7 +563,7 @@
 
   function micBlock(label) {
     if (S.textOnly) {
-      return `<div class="bottom"><div class="micHint" id="micHint">${S.limitHit ? t.limit(S.limitHit) : t.noMic}</div>
+      return `<div class="bottom"><div class="micHint" id="micHint">${S.limitHit || t.noMic}</div>
         <div class="textrow"><input id="txt" placeholder="${t.typeIn(S.learn)}" autocomplete="off" autocorrect="off" spellcheck="false" dir="${S.learn === 'he' ? 'rtl' : 'ltr'}"><button class="chip primary" id="send">${t.send}</button></div>
         <div class="row" id="actions"></div></div>`;
     }
@@ -611,7 +612,7 @@
     try {
       return await post('/api/check', fd, true);
     } catch (e) {
-      if (e.status === 429) { S.textOnly = true; S.limitHit = e.data?.limit || 20; showTask(true); return null; }
+      if (e.status === 429) { S.textOnly = true; S.limitHit = limitText(e.data); showTask(true); return null; }
       hint.textContent = t.err;
       return null;
     } finally {
@@ -1131,7 +1132,7 @@
       }
     } catch (e) {
       wait?.remove();
-      if (e.status === 429) { S.textOnly = true; S.limitHit = e.data?.limit || 20; $('#micHint').textContent = t.limit(S.limitHit); meEl?.remove(); drawTalkInput(C); }
+      if (e.status === 429) { S.textOnly = true; S.limitHit = limitText(e.data); $('#micHint').textContent = S.limitHit; meEl?.remove(); drawTalkInput(C); }
       else { $('#micHint').textContent = t.err; if (ans.audio) meEl?.remove(); }
       C.busy = false;
       if (mic) { mic.disabled = false; mic.classList.remove('busy'); }

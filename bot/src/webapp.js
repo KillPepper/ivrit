@@ -21,6 +21,13 @@ export async function verifyInitData(initData, botToken, nowSec = Date.now() / 1
   try { return JSON.parse(p.get('user')); } catch { return null; }
 }
 
+// Подпись ссылок на озвучку для ученика: <audio src> не умеет слать заголовки, поэтому ключ — в ссылке.
+// Ключ выводится из токена бота и сам токен не раскрывает.
+export async function audioSig(botToken, uid) {
+  if (!botToken) return '';
+  return hex(await hmac(await hmac('TagidLiAudio', botToken), String(uid))).slice(0, 32);
+}
+
 // Для тестов: подписать initData так же, как это делает Telegram.
 export async function signInitData(fields, botToken) {
   const p = new URLSearchParams(fields);

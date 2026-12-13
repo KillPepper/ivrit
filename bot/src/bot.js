@@ -6,6 +6,7 @@ import { grade, buildLesson, shuffle, INTERVALS, MIN, DAY } from './srs.js';
 import { T, LANGS } from './i18n.js';
 import { LEARN, ALL_ITEMS, pairOf, itemsFor, setsFor, setTitleOf, answerOf, promptOf, noteOf, inLang, switchPair, validPair, levelOf, setLevel, levelsInfo, levelName } from './langs.js';
 import { checkAnswer, REPEAT_OK } from './check.js';
+import { createAccess, createBudget } from './access.js';
 
 const byId = new Map(ALL_ITEMS.map((i) => [i.id, i]));
 const DUNNO = /^(не\s*(знаю|помню)|я\s*не\s*знаю|хз|пас|\?+|don'?t\s*know|i\s*don'?t\s*know|no\s*idea|pass|idk|לא\s*יודע(ת)?)$/i;
@@ -39,7 +40,8 @@ const appBtn = (text, url) => ({ text, web_app: { url } });
 
 export function createBot({ tg, speech, ai = null, store, env = {}, now = () => Date.now() }) {
   const TZ = env.TZ_NAME || 'Asia/Jerusalem';
-  const OPEN = env.ACCESS === 'open';
+  const access = createAccess(env, store);
+  const OPEN = access.open;
   const APP_URL = env.APP_URL || '';
   // Кнопки «▶️ Заниматься» (мини-апп) и «в чате».
   const practiceKb = (extra = []) => kb([...(APP_URL ? [[appBtn(tx.openApp, APP_URL)]] : []), [btn(tx.chatHere, 'chat')], ...extra]);
@@ -49,13 +51,12 @@ export function createBot({ tg, speech, ai = null, store, env = {}, now = () => 
     const p = Object.fromEntries(fmt.formatToParts(new Date(ts)).map((x) => [x.type, x.value]));
     return { day: `${p.year}-${p.month}-${p.day}`, hour: +p.hour };
   };
+  const budget = createBudget(env, () => local(now()).day);
 
   // ---------- хранилище ----------
   const getUser = (id) => store.get(`u:${id}`);
   const saveUser = (u) => store.put(`u:${u.id}`, u);
-  async function ownerId() {
-    return env.OWNER_ID ? String(env.OWNER_ID) : await store.get('owner');
-  }
+  const ownerId = () => access.ownerId();
   async function addToList(key, value) {
     const list = (await store.get(key)) || [];
     if (!list.includes(value)) { list.push(value); await store.put(key, list); }
@@ -73,8 +74,9 @@ export function createBot({ tg, speech, ai = null, store, env = {}, now = () => 
   let tx = T('ru');
   let lang = 'ru';
   let isOwner = false;
+  let cur = null; // текущий пользователь — с него списывается дневной лимит ИИ
   let P = { learn: 'he', from: 'ru', ui: 'ru', key: 'he-ru' }; // пара языков: что учим и на каком задания
-  const use = (u) => { chat = u.id; lang = u.lang || u.langGuess || 'ru'; tx = T(lang); P = { ...pairOf(u), level: levelOf(u) }; };
+  const use = (u) => { cur = u; chat = u.id; lang = u.lang || u.langGuess || 'ru'; tx = T(lang); P = { ...pairOf(u), level: levelOf(u) }; };
   const answer = (item) => answerOf(item, P.learn);
   const learnKb = () => kb([LEARN.map((c) => btn(tx.langBtn(c), `learn:${c}`))]);
   const fromKb = (L) => kb([LEARN.filter((c) => c !== L).map((c) => btn(tx.langBtn(c), `from:${L}${c}`))]);
@@ -99,6 +101,7 @@ export function createBot({ tg, speech, ai = null, store, env = {}, now = () => 
         await tg.call(audio ? 'sendAudio' : 'sendVoice', { chat_id: chat, [audio ? 'audio' : 'voice']: cached.id, reply_markup: markup });
         return;
       }
+      if (cur && !budget.take(cur)) return;
       tg.call('sendChatAction', { chat_id: chat, action: 'record_voice' }).catch(() => {});
       const a = await speech.speak(answer(item), slow, P.learn);
       const isVoice = a.kind === 'voice';
@@ -112,7 +115,7 @@ export function createBot({ tg, speech, ai = null, store, env = {}, now = () => 
 
   // Озвучка произвольной фразы (исправление от ИИ) — без кеша.
   async function sendSpeech(text) {
-    if (!speech?.canSpeak) return;
+    if (!speech?.canSpeak || (cur && !budget.take(cur))) return;
     try {
       const a = await speech.speak(text, false, P.learn);
       const isVoice = a.kind === 'voice';
@@ -277,7 +280,7 @@ export function createBot({ tg, speech, ai = null, store, env = {}, now = () => 
 
     if (L.stage === 'ask') {
       if (ai) tg.call('sendChatAction', { chat_id: chat, action: 'typing' }).catch(() => {});
-      const r = await checkAnswer({ item, heard: text, pair: P, ai });
+      const r = await checkAnswer({ item, heard: text, pair: P, ai: budget.meter(ai, u) });
       if (r.verdict === 'correct') {
         finishTask(u, t, L.hinted ? 'hard' : 'good');
         react(msgId, r.score > 0.97 ? '🔥' : '👍');
@@ -375,7 +378,7 @@ export function createBot({ tg, speech, ai = null, store, env = {}, now = () => 
 
   async function adminText() {
     const ids = (await store.get('users')) || [];
-    const wait = (await store.get('waitlist')) || [];
+    const denied = (await store.get('denied')) || [];
     const today = local(now()).day;
     const week = new Set(Array.from({ length: 7 }, (_, k) => local(now() - k * DAY).day));
     let active1 = 0, active7 = 0, pro = 0, ru = 0, en = 0;
@@ -388,7 +391,10 @@ export function createBot({ tg, speech, ai = null, store, env = {}, now = () => 
       if (x.plan === 'pro') pro++;
       if (x.lang === 'en') en++; else ru++;
     }
-    return `🛠 <b>Админ</b>\nПользователей: ${ids.length} (ru ${ru}, en ${en})\nЗанимались сегодня: ${active1}\nЗа 7 дней: ${active7}\nPro: ${pro}\nВ списке ожидания: ${wait.length}\nДоступ: ${OPEN ? 'открыт' : 'по приглашениям'}`;
+    const tried = denied.slice(0, 10).map((d) => `• <code>${esc(d.id)}</code> ${esc(d.name || '')} — ${new Date(d.at).toLocaleString('ru-RU', { timeZone: TZ, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`).join('\n');
+    return `🛠 <b>Админ</b>\nПользователей: ${ids.length} (ru ${ru}, en ${en})\nЗанимались сегодня: ${active1}\nЗа 7 дней: ${active7}\nPro: ${pro}\n`
+      + `Доступ: ${OPEN ? 'открыт всем' : `только белый список (${access.size} ID + владелец)`}\nЛимит ИИ: ${budget.LIMIT} в день на человека, у тебя сегодня осталось ${budget.left(cur)}`
+      + (tried ? `\n\n🚫 <b>Пытались зайти</b> (бот им не ответил):\n${tried}\n\nЧтобы пустить — добавь ID в ALLOWED_USERS.` : '');
   }
 
   async function onCommand(u, cmd, arg) {
@@ -399,7 +405,7 @@ export function createBot({ tg, speech, ai = null, store, env = {}, now = () => 
       case '/stats': return send(statsText(u));
       case '/sets': return send(tx.setsTitle, setsMarkup(u));
       case '/times': return send(timesText(u), timesMarkup(u));
-      case '/invite': return send(await inviteText(u));
+      case '/invite': return send(OPEN ? await inviteText(u) : tx.inviteClosed);
       case '/plan': return send(planText(u));
       case '/lang': return send(tx.chooseLang, langKb);
       case '/learn': return send(`${tx.pairSet(P.learn, P.from)}\n\n${tx.learnAsk}`, learnKb());
@@ -509,29 +515,13 @@ export function createBot({ tg, speech, ai = null, store, env = {}, now = () => 
   }
 
   // ---------- регистрация ----------
-  // Доступ: в режиме «по приглашениям» (по умолчанию) — владелец, приглашённые по ссылке
-  // и ALLOWED_IDS; остальные попадают в список ожидания. ACCESS=open — все.
+  // Сюда попадают только те, кого пропустил белый список (см. access.js).
+  // Бонус за приглашение работает только в открытом режиме (ACCESS=open).
   async function register(from, startArg) {
     const id = String(from.id);
-    let owner = await ownerId();
-    if (!owner) {
-      owner = id;
-      await store.put('owner', id);
-    }
-    const refBy = /^ref_\d+$/.test(startArg || '') ? startArg.slice(4) : null;
+    const refBy = OPEN && /^ref_\d+$/.test(startArg || '') ? startArg.slice(4) : null;
     const referrer = refBy && refBy !== id ? await getUser(refBy) : null;
-    const allowed = OPEN || id === owner || !!referrer || String(env.ALLOWED_IDS || '').split(',').map((s) => s.trim()).includes(id);
     const u = newUser(from, now());
-    if (!allowed) {
-      const wait = (await store.get('waitlist')) || [];
-      if (!wait.some((w) => w.id === id)) {
-        wait.push({ id, name: u.name, lang: u.langGuess, at: now() });
-        await store.put('waitlist', wait);
-      }
-      use(u);
-      await send(tx.waitlist);
-      return null;
-    }
     if (referrer) {
       u.refBy = referrer.id;
       u.trialUntil += REF_DAYS * DAY;
@@ -553,6 +543,12 @@ export function createBot({ tg, speech, ai = null, store, env = {}, now = () => 
     const from = (msg || cb)?.from;
     const c = msg?.chat || cb?.message?.chat;
     if (!from || !c || c.type !== 'private' || from.is_bot) return;
+    // Чужим — молча ничего: ни ответа, ни записи в базу ученика, ни вызовов ИИ.
+    if (!(await access.allowed(from.id))) {
+      if (cb) tg.call('answerCallbackQuery', { callback_query_id: cb.id }).catch(() => {});
+      await access.noteDenied(from, now()).catch(() => {});
+      return;
+    }
     chat = String(c.id);
 
     const [cmd, ...rest] = (msg?.text || '').trim().split(/\s+/);
@@ -583,6 +579,7 @@ export function createBot({ tg, speech, ai = null, store, env = {}, now = () => 
         if (!u.lesson) await startLesson(u, `${tx.letsStart}\n\n`);
         else if (!speech?.canHear) await send(tx.noVoice);
         else if (!voiceAllowed(u)) await send(tx.voiceLimit(FREE_VOICE));
+        else if (!budget.take(u)) await send(tx.aiLimit(budget.LIMIT));
         else {
           tg.call('sendChatAction', { chat_id: chat, action: 'typing' }).catch(() => {});
           const media = msg.voice || msg.audio || msg.video_note;
@@ -614,6 +611,7 @@ export function createBot({ tg, speech, ai = null, store, env = {}, now = () => 
     for (const id of ids) {
       const u = await getUser(id);
       if (!u || !u.lang || u.blocked) continue;
+      if (!(await access.allowed(id))) continue; // убран из белого списка — не пишем
       normalize(u);
       if (u.settings.paused || !u.settings.times.includes(hour)) continue;
       if (now() - (u.lastActive || 0) < 90 * MIN) continue; // только что занимался — не дёргаем

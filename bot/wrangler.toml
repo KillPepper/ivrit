@@ -23,7 +23,10 @@ database_id = "fd25a76e-d1e2-4dda-a570-4efef6b98627"
 TZ_NAME = "Asia/Jerusalem"
 # Адрес мини-аппа «Тренировка» (кнопки «▶️ Заниматься»).
 APP_URL = "https://tagidli-bot.tagidli.workers.dev/app"
-# invite — только владелец и приглашённые по ссылке (остальные в список ожидания); open — все.
-ACCESS = "invite"
+# allowlist — только владелец и Telegram ID из секрета ALLOWED_USERS (чужим бот молча не отвечает); open — все.
+# Сам список ID — не здесь (репозиторий открытый), а в Cloudflare: `npx wrangler secret put ALLOWED_USERS`.
+ACCESS = "allowlist"
+# Сколько платных обращений к ИИ (распознавание, проверка, разговор, новая озвучка) в день на одного человека.
+AI_PER_DAY = "300"
 # Сколько голосовых ответов в день на бесплатном тарифе (после пробного периода).
 FREE_VOICE_PER_DAY = "20"

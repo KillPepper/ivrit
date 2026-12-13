@@ -4,7 +4,8 @@
 //   WEBHOOK_SECRET  — случайная строка, чтобы чужие не слали запросы в вебхук
 //   OPENAI_API_KEY  — распознавание голосовых и озвучка
 //   OWNER_ID        — (желательно) твой Telegram id: владелец, Pro навсегда, /admin
-// Переменные в wrangler.toml: ACCESS = "invite" | "open", FREE_VOICE_PER_DAY.
+//   ALLOWED_USERS   — Telegram ID, кому можно пользоваться (через запятую); остальным — тишина
+// Переменные в wrangler.toml: ACCESS = "allowlist" | "open", AI_PER_DAY, FREE_VOICE_PER_DAY.
 import { createBot } from './bot.js';
 import { telegram } from './tg.js';
 import { openaiSpeech } from './speech.js';

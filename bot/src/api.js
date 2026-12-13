@@ -1,7 +1,8 @@
 // API мини-аппа: тренировка, аудиоурок, разговор с ИИ. Прогресс общий с ботом (u:<id> в D1).
 // Пользователь определяется по подписанным Telegram данным (initData) в заголовке X-Init-Data.
 import { grade, buildLesson, shuffle, DAY } from './srs.js';
-import { verifyInitData } from './webapp.js';
+import { verifyInitData, audioSig } from './webapp.js';
+import { createAccess, createBudget } from './access.js';
 import { similarity, diffWords } from './match.js';
 import { LEARN, ALL_ITEMS, pairOf, itemsFor, setsFor, answerOf, promptOf, noteOf, switchPair, validPair, levelOf, setLevel, levelsInfo, levelName, cefrOf } from './langs.js';
 import { checkAnswer, REPEAT_OK } from './check.js';
@@ -22,6 +23,9 @@ export function createApi({ store, speech, ai = null, tg = null, env, now = () =
     const p = Object.fromEntries(fmt.formatToParts(new Date(ts)).map((x) => [x.type, x.value]));
     return { day: `${p.year}-${p.month}-${p.day}`, hour: +p.hour };
   };
+  const access = createAccess(env, store);
+  const budget = createBudget(env, () => local(now()).day);
+  const aiLimit = () => json({ error: 'ailimit', limit: budget.LIMIT }, 429);
   const streak = (u) => {
     let s = 0;
     let t = now();
@@ -33,6 +37,7 @@ export function createApi({ store, speech, ai = null, tg = null, env, now = () =
   async function auth(req) {
     const tgUser = await verifyInitData(req.headers.get('x-init-data'), env.TELEGRAM_TOKEN, now() / 1000);
     if (!tgUser) return { error: json({ error: 'auth' }, 401) };
+    if (!(await access.allowed(tgUser.id))) return { error: json({ error: 'nouser' }, 403) };
     const u = await store.get(`u:${tgUser.id}`);
     if (!u) return { error: json({ error: 'nouser' }, 403) };
     u.stats ||= { days: {}, tasks: 0, firstTry: 0, lessons: 0 };
@@ -42,7 +47,7 @@ export function createApi({ store, speech, ai = null, tg = null, env, now = () =
     u.settings.newPerLesson ||= 3;
     const d = local(now()).day;
     if (!u.usage || u.usage.day !== d) u.usage = { day: d, voice: 0 };
-    const owner = env.OWNER_ID ? String(env.OWNER_ID) : await store.get('owner');
+    const owner = await access.ownerId();
     u._owner = String(u.id) === String(owner);
     return { u };
   }
@@ -93,6 +98,8 @@ export function createApi({ store, speech, ai = null, tg = null, env, now = () =
       week: Array.from({ length: 7 }, (_, k) => { const d = local(now() - (6 - k) * DAY).day; return { wd: new Date(`${d}T12:00:00Z`).getUTCDay(), n: u.stats.days?.[d] || 0 }; }),
       levels: levelsInfo(u, P),
       ai: !!ai,
+      uid: u.id,
+      audioKey: await audioSig(env.TELEGRAM_TOKEN, u.id),
       scenes: Object.entries(SCENES).map(([id, s]) => ({ id, e: s.e, title: P.ui === 'en' ? s.en : s.ru })),
       tasks,
     });
@@ -103,6 +110,7 @@ export function createApi({ store, speech, ai = null, tg = null, env, now = () =
     if (!audio || typeof audio === 'string') return { text: String(fd.get('text') || '').trim().slice(0, 300) };
     if (!speech) return { error: json({ error: 'nospeech' }, 503) };
     if (!spend(u)) return { error: json({ error: 'limit', limit: FREE_VOICE }, 429) };
+    if (!budget.take(u)) return { error: aiLimit() };
     await save(u);
     const name = /mp4|m4a|aac/.test(audio.type) ? 'voice.mp4' : /webm/.test(audio.type) ? 'voice.webm' : /ogg/.test(audio.type) ? 'voice.ogg' : 'voice.wav';
     return { text: (await speech.transcribe(audio, name, learn)).trim(), voice: true };
@@ -119,7 +127,8 @@ export function createApi({ store, speech, ai = null, tg = null, env, now = () =
     const t = await transcribeForm(u, fd, P.learn);
     if (t.error) return t.error;
     if (!t.text) return json({ heard: '', score: 0, empty: true });
-    const r = await checkAnswer({ item, heard: t.text, pair: P, ai: repeatOf ? null : ai });
+    const r = await checkAnswer({ item, heard: t.text, pair: P, ai: repeatOf ? null : budget.meter(ai, u) });
+    if (!repeatOf && ai) await save(u); // списали лимит ИИ
     if (repeatOf && !r.wrongLang) {
       const sc = Math.max(r.score, similarity(t.text, repeatOf));
       return json({ ...r, score: sc, verdict: sc >= REPEAT_OK ? 'correct' : r.verdict, target: repeatOf, diff: diffWords(t.text, repeatOf) });
@@ -190,6 +199,7 @@ export function createApi({ store, speech, ai = null, tg = null, env, now = () =
       body = await req.json();
       if (!body.start) return json({ error: 'text' }, 400);
     }
+    if (!budget.take(u)) return aiLimit();
     const history = (Array.isArray(body.history) ? body.history : [])
       .filter((h) => h && (h.who === 'ai' || h.who === 'me'))
       .map((h) => ({ who: h.who, text: String(h.text || '').slice(0, 300) }))
@@ -208,6 +218,7 @@ export function createApi({ store, speech, ai = null, tg = null, env, now = () =
     if (!text) return json({ error: 'text' }, 400);
     u.usage.tts = (u.usage.tts || 0) + 1;
     if (u.usage.tts > TTS_PER_DAY) return json({ error: 'limit' }, 429);
+    if (!budget.take(u)) return aiLimit();
     await save(u);
     return mp3(await speech.speakMp3(text, body.slow ? `${l}-slow` : l), false);
   }
@@ -256,12 +267,23 @@ export function createApi({ store, speech, ai = null, tg = null, env, now = () =
   return {
     async handle(req, url) {
       if (url.pathname === '/api/audio' && req.method === 'GET') {
+        // Ссылка подписана для конкретного ученика (u + t из /api/session) — чужие получают 403.
+        const uid = url.searchParams.get('u') || '';
+        const sig = url.searchParams.get('t') || '';
+        if (!/^\d+$/.test(uid) || !sig || sig !== (await audioSig(env.TELEGRAM_TOKEN, uid)) || !(await access.allowed(uid))) {
+          return new Response('forbidden', { status: 403 });
+        }
+        // Кеш общий для всех учеников: ключ — ссылка без u и t.
+        const key = new URL(url);
+        key.searchParams.delete('u');
+        key.searchParams.delete('t');
+        const keyReq = new Request(key.toString(), { method: 'GET' });
         if (cache) {
-          const hit = await cache.match(req);
+          const hit = await cache.match(keyReq);
           if (hit) return hit;
         }
         const res = await audio(url);
-        if (cache && res.ok) await cache.put(req, res.clone());
+        if (cache && res.ok) await cache.put(keyReq, res.clone());
         return res;
       }
       if (req.method !== 'POST') return json({ error: 'method' }, 405);
