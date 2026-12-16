@@ -176,7 +176,10 @@ export function createBot({ tg, speech, ai = null, store, env = {}, now = () => 
       await send(`${prefix}${tx.allDone}`);
       return;
     }
-    const queue = lessonOrder(fresh, reviews).map((x) => ({ id: x.item.id, step: x.step, phase: x.phase }));
+    const avoid = new Set([...(u.lastStart || []), ...Object.entries(u.srs).filter(([, r]) => now() - (r.last || r.introduced || 0) < 20 * MIN).map(([id]) => id)]);
+    const order = lessonOrder(fresh, reviews, { srs: u.srs, avoid });
+    u.lastStart = order.slice(0, 2).map((x) => x.item.id);
+    const queue = order.map((x) => ({ id: x.item.id, step: x.step, phase: x.phase }));
     u.lesson = { queue, pos: 0, total: 0, firstTry: 0, retried: [], skip: [], stage: null, tries: 0, msgId: null, at: now(), firstShown: false };
     await showTask(u, `${prefix}<i>${tx.lessonHead(reviews.length, fresh.length)}</i>\n\n`);
   }

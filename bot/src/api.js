@@ -60,6 +60,8 @@ export function createApi({ store, speech, ai = null, tg = null, env, now = () =
     u.usage.voice++;
     return true;
   }
+  // Что не ставить в начало урока: чем начинался прошлый, и что проходил последние 20 минут.
+  const recentIds = (u) => new Set([...(u.lastStart || []), ...Object.entries(u.srs).filter(([, r]) => now() - (r.last || r.introduced || 0) < 20 * 60e3).map(([id]) => id)]);
   const learned = (u) => Object.values(u.srs).filter((r) => r.lvl >= 2).length;
 
   function taskPayload(item, step, phase, P) {
@@ -75,7 +77,9 @@ export function createApi({ store, speech, ai = null, tg = null, env, now = () =
     const sets = setsFor(P.learn, P.from, level);
     if (!sets.some((s) => s.id === u.settings.activeSet)) u.settings.activeSet = sets[0]?.id;
     const { fresh, reviews } = buildLesson(u, items, sets, now(), level);
-    const tasks = lessonOrder(fresh, reviews).map((x) => taskPayload(x.item, x.step, x.phase, P));
+    const order = lessonOrder(fresh, reviews, { srs: u.srs, avoid: recentIds(u) });
+    u.lastStart = order.slice(0, 2).map((x) => x.item.id);
+    const tasks = order.map((x) => taskPayload(x.item, x.step, x.phase, P));
     u.learn = P.learn;
     u.from = P.from;
     await save(u);

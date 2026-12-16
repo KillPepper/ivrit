@@ -37,7 +37,10 @@ export function buildLesson(st, items, sets, now, level = 0) {
   }
   if (here.length >= s.perLesson * 3) fresh = fresh.slice(0, 1); // на ступени много долгов — сначала их
   const reviewN = s.perLesson + (fresh.length ? 0 : s.newPerLesson);
-  const reviews = [...here.slice(0, reviewN - (other.length ? 1 : 0)), ...other.slice(0, 1)].slice(0, reviewN);
+  // Берём не строго «самые проблемные первыми», а случайно из первых в очереди — иначе при каждом открытии одно и то же.
+  const pickFrom = (list, n) => shuffle(list.slice(0, n + 3)).slice(0, n);
+  const nOther = other.length ? 1 : 0;
+  const reviews = [...pickFrom(here, reviewN - nOther), ...pickFrom(other, nOther)].slice(0, reviewN);
   if (!fresh.length && reviews.length < reviewN) {
     // Новых на ступени нет — добираем: другие ступени, потом то, что скоро и так подойдёт (сначала своей ступени).
     const rest = [
@@ -50,21 +53,50 @@ export function buildLesson(st, items, sets, now, level = 0) {
   return { fresh, reviews };
 }
 
-// Порядок урока: сначала знакомство с новыми фразами ступени, потом вперемешку повторение и «вспомни новую».
-// Новая фраза не спрашивается сразу после своего показа.
-export function lessonOrder(fresh, reviews) {
-  const intros = fresh.map((item) => ({ item, step: 'intro', phase: 'new' }));
-  const mix = shuffle([
-    ...reviews.map((item) => ({ item, step: 'ask', phase: 'review' })),
-    ...fresh.map((item) => ({ item, step: 'ask', phase: 'new' })),
-  ]);
-  const last = fresh.at(-1);
-  if (last && mix.length > 1 && mix[0].item === last) [mix[0], mix[1]] = [mix[1], mix[0]];
-  return [...intros, ...mix];
+// Порядок урока — вперемешку, как в аудиокурсах:
+// • начало каждый раз разное: то новая фраза, то лёгкое повторение (из тех, что ты знаешь хорошо);
+//   фразы, с которых начинался прошлый урок или которые ты только что проходил (avoid), в начало не ставим;
+// • новые фразы вкраплены между повторениями, а «вспомни» новой фразы — через пару заданий после показа;
+// • трудные фразы (с ошибками) — во второй половине урока, а не первым делом.
+export function lessonOrder(fresh, reviews, { srs = {}, avoid = new Set(), rnd = Math.random } = {}) {
+  const lapses = (i) => srs[i.id]?.lapses || 0;
+  const mix = (list) => shuffle(list, rnd);
+  let revs = [...mix(reviews.filter((i) => !lapses(i))), ...mix(reviews.filter((i) => lapses(i)))];
+  const news = [...fresh];
+  const out = [];
+  const pending = []; // новые фразы, которые надо будет вспомнить: { item, at }
+  const push = (item, step, phase) => out.push({ item, step, phase });
+  const intro = () => { const item = news.shift(); push(item, 'intro', 'new'); pending.push({ item, at: out.length + 2 }); };
+  const review = (k = 0) => push(revs.splice(k, 1)[0], 'ask', 'review');
+
+  // Начало.
+  const easy = revs.findIndex((i) => !avoid.has(i.id) && !lapses(i));
+  const okNew = news.length && !avoid.has(news[0].id);
+  const anyRev = revs.findIndex((i) => !avoid.has(i.id)); // запасной вариант: любое повторение, но не то же, что в прошлый раз
+  if (okNew && (easy < 0 || rnd() < 0.5)) intro();
+  else if (easy >= 0) review(easy);
+  else if (anyRev >= 0) review(anyRev);
+  else if (news.length) intro();
+
+  while (news.length || revs.length || pending.length) {
+    const ready = pending.findIndex((p) => p.at <= out.length);
+    if (ready >= 0 && (rnd() < 0.7 || (!news.length && !revs.length))) {
+      push(pending.splice(ready, 1)[0].item, 'ask', 'new');
+    } else if (news.length && out.at(-1)?.step !== 'intro' && (rnd() < 0.5 || revs.length < news.length * 2)) {
+      intro();
+    } else if (revs.length) {
+      review();
+    } else if (news.length) {
+      intro();
+    } else {
+      push(pending.shift().item, 'ask', 'new');
+    }
+  }
+  return out;
 }
 
-export function shuffle(a) {
+export function shuffle(a, rnd = Math.random) {
   const r = [...a];
-  for (let i = r.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [r[i], r[j]] = [r[j], r[i]]; }
+  for (let i = r.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [r[i], r[j]] = [r[j], r[i]]; }
   return r;
 }

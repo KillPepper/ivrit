@@ -4,6 +4,7 @@ import { BASE_ITEMS, SETS, makeId } from '../../app/content.js';
 import { ITEMS_EN, INSTR_EN, SETS_EN } from './content_en.js';
 import { SIT_TRI } from './content_tri.js';
 import { LEVEL_SETS, BASE_SET_LEVEL } from './content_levels.js';
+import { EN_SETS, enForms } from './content_en_levels.js';
 
 // Все фразы и наборы с уровнями: база (app/content.js) — уровень 2, кроме BASE_SET_LEVEL; остальное — content_levels.js.
 export const ALL_ITEMS = [
@@ -11,10 +12,16 @@ export const ALL_ITEMS = [
   ...LEVEL_SETS.flatMap((s) => s.items.map(([ru, he, en, alt, note, noteEn]) => ({
     id: makeId('say', he), kind: 'say', topic: s.id, set: s.id, level: s.level, ru, he, en, alt, note, noteEn,
   }))),
+  // Только для изучающих английский (only: 'en'); у иврита и русского — общая база выше.
+  ...EN_SETS.flatMap((s) => s.items.map(([en, ru, he, altEn, note, noteEn]) => ({
+    id: makeId('english', en), kind: 'say', topic: s.id, set: s.id, level: s.level, only: 'en', ru, he, en,
+    alt: [], altEn: [...new Set([...altEn, ...[en, ...altEn].flatMap(enForms)])], note, noteEn,
+  }))),
 ];
 export const ALL_SETS = [
   ...SETS.map((s) => ({ ...s, level: BASE_SET_LEVEL[s.id] || 2 })),
   ...LEVEL_SETS.map((s) => ({ id: s.id, title: s.ru, titleEn: s.en, note: '', level: s.level })),
+  ...EN_SETS.map((s) => ({ id: s.id, title: s.ru, titleEn: s.en, note: '', level: s.level, only: 'en' })),
 ].sort((a, b) => a.level - b.level);
 
 export const LEARN = ['he', 'en', 'ru'];
@@ -67,7 +74,7 @@ export function answerOf(item, learn) {
   if (item.kind === 'transform') return item.he;
   return sayText(item, learn);
 }
-export const altsOf = (item, learn) => (learn === 'he' ? item.alt || [] : []);
+export const altsOf = (item, learn) => (learn === 'he' ? item.alt || [] : learn === 'en' ? item.altEn || [] : []);
 
 // Задание на языке from. Для трансформаций — инструкция (ru/en) и исходная фраза на иврите.
 export function promptOf(item, from) {
@@ -77,6 +84,7 @@ export function promptOf(item, from) {
 }
 // Подсказка по грамматике — только для иврита, на языке интерфейса.
 export function noteOf(item, learn, ui) {
+  if (item.only === 'en') return learn === 'en' ? (ui === 'en' ? item.noteEn : item.note) || '' : '';
   if (learn !== 'he') return '';
   if (ui === 'en') return item.kind === 'transform' ? '' : item.noteEn ?? ITEMS_EN[item.id]?.[1] ?? '';
   return item.note || '';
@@ -89,6 +97,8 @@ export function itemsFor(learn, from) {
   if (!cache.has(k)) {
     cache.set(k, ALL_ITEMS.filter((i) => {
       if (i.kind === 'transform') return learn === 'he' && from !== 'he';
+      // Английский учат на своих фразах; общая база — для иврита и русского.
+      if ((learn === 'en') !== (i.only === 'en')) return false;
       return !!answerOf(i, learn) && !!promptOf(i, from).q;
     }));
   }
