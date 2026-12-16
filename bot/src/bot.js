@@ -2,7 +2,7 @@
 // верно: 👍 и сразу следующая фраза; ошибка: какие слова не те + правильный вариант голосом → повтори → дальше.
 // Много пользователей: у каждого свой язык (ru/en), прогресс, тариф, лимиты и приглашения.
 import { similarity, diffWords, esc, tokens } from './match.js';
-import { grade, buildLesson, shuffle, INTERVALS, MIN, DAY } from './srs.js';
+import { grade, buildLesson, lessonOrder, INTERVALS, MIN, DAY } from './srs.js';
 import { T, LANGS } from './i18n.js';
 import { LEARN, ALL_ITEMS, pairOf, itemsFor, setsFor, setTitleOf, answerOf, promptOf, noteOf, inLang, switchPair, validPair, levelOf, setLevel, levelsInfo, levelName } from './langs.js';
 import { checkAnswer, REPEAT_OK } from './check.js';
@@ -170,17 +170,13 @@ export function createBot({ tg, speech, ai = null, store, env = {}, now = () => 
 
   async function startLesson(u, prefix = '') {
     if (!sets().some((s) => s.id === u.settings.activeSet)) u.settings.activeSet = sets()[0]?.id;
-    const { fresh, reviews } = buildLesson(u, items(), sets(), now());
+    const { fresh, reviews } = buildLesson(u, items(), sets(), now(), P.level);
     if (!fresh.length && !reviews.length) {
       u.lesson = null;
       await send(`${prefix}${tx.allDone}`);
       return;
     }
-    const queue = [
-      ...shuffle(reviews).map((i) => ({ id: i.id, step: 'ask', phase: 'review' })),
-      ...fresh.map((i) => ({ id: i.id, step: 'intro', phase: 'new' })),
-      ...shuffle(fresh).map((i) => ({ id: i.id, step: 'ask', phase: 'new' })),
-    ];
+    const queue = lessonOrder(fresh, reviews).map((x) => ({ id: x.item.id, step: x.step, phase: x.phase }));
     u.lesson = { queue, pos: 0, total: 0, firstTry: 0, retried: [], skip: [], stage: null, tries: 0, msgId: null, at: now(), firstShown: false };
     await showTask(u, `${prefix}<i>${tx.lessonHead(reviews.length, fresh.length)}</i>\n\n`);
   }

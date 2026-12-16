@@ -1,6 +1,6 @@
 // API мини-аппа: тренировка, аудиоурок, разговор с ИИ. Прогресс общий с ботом (u:<id> в D1).
 // Пользователь определяется по подписанным Telegram данным (initData) в заголовке X-Init-Data.
-import { grade, buildLesson, shuffle, DAY } from './srs.js';
+import { grade, buildLesson, lessonOrder, DAY } from './srs.js';
 import { verifyInitData, audioSig } from './webapp.js';
 import { createAccess, createBudget } from './access.js';
 import { similarity, diffWords } from './match.js';
@@ -74,12 +74,8 @@ export function createApi({ store, speech, ai = null, tg = null, env, now = () =
     const level = levelOf(u, P.learn);
     const sets = setsFor(P.learn, P.from, level);
     if (!sets.some((s) => s.id === u.settings.activeSet)) u.settings.activeSet = sets[0]?.id;
-    const { fresh, reviews } = buildLesson(u, items, sets, now());
-    const tasks = [
-      ...shuffle(reviews).map((i) => taskPayload(i, 'ask', 'review', P)),
-      ...fresh.map((i) => taskPayload(i, 'intro', 'new', P)),
-      ...shuffle(fresh).map((i) => taskPayload(i, 'ask', 'new', P)),
-    ];
+    const { fresh, reviews } = buildLesson(u, items, sets, now(), level);
+    const tasks = lessonOrder(fresh, reviews).map((x) => taskPayload(x.item, x.step, x.phase, P));
     u.learn = P.learn;
     u.from = P.from;
     await save(u);
